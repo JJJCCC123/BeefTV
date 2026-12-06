@@ -119,6 +119,20 @@ const mockReferences: CanvasResourceReference[] = [
     },
 ];
 
+function DeferredSkillExample() {
+    const [references, setReferences] = useState<CanvasResourceReference[]>([]);
+    const [prompt, setPrompt] = useState("技能：@[skill:storyboard-auto]\n请整理分场剧本。");
+    const [changes, setChanges] = useState(0);
+    return <section>
+        <button id="load-skill-catalog" onClick={() => setReferences(mockReferences)}>加载技能库</button>
+        <button id="rename-skill" onClick={() => setReferences(mockReferences.map(reference => reference.kind === "skill" ? { ...reference, label: "剧本模板改编", title: "剧本模板改编" } : reference))}>更新中文名</button>
+        <button id="unload-skill-catalog" onClick={() => setReferences([])}>移除技能库</button>
+        <CanvasResourceMentionTextarea aria-label="deferred-skill-editor" value={prompt} references={references} onChange={value => { setPrompt(value); setChanges(count => count + 1); }} />
+        <output id="deferred-skill-prompt">{prompt}</output>
+        <output id="deferred-skill-changes">{changes}</output>
+    </section>;
+}
+
 function TestApp() {
     const [expanded, setExpanded] = useState(false);
     const [modalLayer, setModalLayer] = useState(1200);
@@ -137,6 +151,7 @@ function TestApp() {
             <select id="modal-layer" value={modalLayer} onChange={(event) => setModalLayer(Number(event.target.value))}><option value={1200}>1200</option><option value={2400}>2400</option></select>
             <output id="expanded-prompt">{expandedPrompt}</output>
             <output id="parameter-update">{parameterUpdate}</output>
+            <DeferredSkillExample />
             <ConfigProvider theme={getAntThemeConfig(true)}>
                 <Modal title="放大提示词" open={expanded} zIndex={modalLayer} footer={null} onCancel={() => setExpanded(false)}>
                     <CanvasResourceMentionTextarea aria-label="expanded-editor" value={expandedPrompt} references={mockReferences} includeAssetLibrary onChange={setExpandedPrompt} onSelectReference={(ref) => ref} style={{ height: 140 }} />

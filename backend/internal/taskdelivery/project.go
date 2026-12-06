@@ -23,6 +23,9 @@ func ProjectWithFacts(task model.Task, stored []localtask.CanonicalOutput, loadE
 			facts.Unreadable = true
 		}
 		projection.Outcome = localtask.ComputeOutcome(task, projection.ResultState, facts)
+		if projection.Outcome.Phase == "fetching" {
+			projection.Stage = model.TaskStageFetchingResult
+		}
 	}()
 	parsed, unusable := localtask.InspectResultJSON(task.ResultJSON, task.Type)
 	if loadErr != nil {

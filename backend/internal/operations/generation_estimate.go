@@ -40,7 +40,7 @@ type GenerationEstimate struct {
 
 func registerGenerationEstimateOp(r *Registry) {
 	r.Register(Op{AssistantCanvas: true, ID: "generation.estimate", Summary: "估算一组生成的费用（官方渠道优先使用服务端估价接口，离线或自建渠道回退到本地目录）；不写入、不建任务，没有价格的项目会写明原因", ReadOnly: true, Scope: ScopeWorkspaceRead,
-		Params: json.RawMessage(`{"type":"object","properties":{"targets":{"type":"array","minItems":1,"items":{"type":"object","properties":{"modelKey":{"type":"string"},"kind":{"type":"string","enum":["image","video","audio"]},"parameters":{"type":"object","additionalProperties":{"type":"string"},"description":"与节点相同的生成参数，如 size、quality、count、vquality、seconds"},"referenceImages":{"type":"integer","minimum":0},"referenceVideos":{"type":"integer","minimum":0},"text":{"type":"string","description":"配音台词"}},"required":["modelKey","kind"]}}},"required":["targets"]}`),
+		Params: json.RawMessage(`{"type":"object","properties":{"targets":{"type":"array","minItems":1,"items":{"type":"object","properties":{"modelKey":{"type":"string"},"kind":{"type":"string","enum":["text","image","video","audio"]},"parameters":{"type":"object","additionalProperties":{"type":"string"},"description":"与节点相同的生成参数，如 size、quality、count、vquality、seconds"},"referenceImages":{"type":"integer","minimum":0},"referenceVideos":{"type":"integer","minimum":0},"text":{"type":"string","description":"配音台词"}},"required":["modelKey","kind"]}}},"required":["targets"]}`),
 		Handler: func(ctx *Context, raw json.RawMessage) (any, error) {
 			var args struct {
 				Targets []EstimateTarget `json:"targets"`
@@ -52,8 +52,8 @@ func registerGenerationEstimateOp(r *Registry) {
 				return nil, InvalidArg("invalid_batch", "targets 至少需要 1 项")
 			}
 			for _, target := range args.Targets {
-				if target.Kind != "image" && target.Kind != "video" && target.Kind != "audio" {
-					return nil, InvalidArg("invalid_kind", "kind 只能是 image、video 或 audio")
+				if !supportedGenerationKind(target.Kind) {
+					return nil, InvalidArg("invalid_kind", "kind 只能是 text、image、video 或 audio")
 				}
 				if target.ReferenceImages < 0 || target.ReferenceVideos < 0 {
 					return nil, InvalidArg("invalid_params", "参考素材数量不能为负数")
@@ -90,7 +90,7 @@ func EstimateGenerationCost(domain Domain, targets []EstimateTarget) GenerationE
 		if item.found && item.model.ManagedBeefTV != nil {
 			managedBeefTV = *item.model.ManagedBeefTV
 		}
-		if managedBeefTV && item.shortKey != "" && (catalog == nil || item.found) {
+		if target.Kind != "text" && managedBeefTV && item.shortKey != "" && (catalog == nil || item.found) {
 			modelKey := item.shortKey
 			if item.found && strings.TrimSpace(item.model.ModelKey) != "" {
 				_, key := splitEstimateModelKey(item.model.ModelKey)
@@ -195,6 +195,9 @@ func prepareEstimateTarget(catalog *modelcatalog.CatalogResponse, target Estimat
 }
 
 func estimatePreparedTarget(item preparedEstimateTarget) pricing.Estimate {
+	if item.request.Kind == "text" {
+		return pricing.Unknown("文本按实际用量结算，生成前无法确定总费用")
+	}
 	if !item.found {
 		return pricing.Unknown("找不到这个模型，暂无价格")
 	}

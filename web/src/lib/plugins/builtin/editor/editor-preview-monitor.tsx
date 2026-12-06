@@ -29,6 +29,7 @@ import {
     Volume2,
 } from "lucide-react";
 
+import { EditorPreviewStage } from "./editor-preview-stage";
 import { useEditorStoreContext } from "@/components/editor/editor-context";
 import { formatTimelineTime } from "@/lib/timeline/timeline-view";
 import { resolveMediaUrl } from "@/services/file-storage";
@@ -109,7 +110,9 @@ function ClipKindIcon({ kind, className }: { kind: TimelineClip["kind"]; classNa
     return <Icon className={className} />;
 }
 
-export function EditorPreviewMonitor() {
+export type EditorPreviewPlayback = { playing: boolean; speed: number };
+
+export function EditorPreviewMonitor({ studio = false, overlay }: { studio?: boolean; overlay?: (project: TimelineProject | null, timeMs: number, playback: EditorPreviewPlayback) => React.ReactNode } = {}) {
     const { project, transportMs, setTransportMs } = useEditorStoreContext();
     const durationMs = project?.durationMs ?? 0;
 
@@ -143,6 +146,7 @@ export function EditorPreviewMonitor() {
     const mediaErrorHint = videoPlayback.error || (videoPlayback.loading ? "正在准备视频预览…" : null);
 
     const videoMuted = activeTrack?.muted === true;
+    useEffect(() => { if (videoRef.current) videoRef.current.volume = activeClip?.volume ?? 1; }, [activeClip?.volume, videoSrc]);
 
     const syncPlayback = useCallback(
         (ms: number) => {
@@ -326,9 +330,9 @@ export function EditorPreviewMonitor() {
     const showEmpty = !activeClip || (!videoSrc && !imageSrc);
 
     return (
-        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--director-sequencer-surface)]">
+        <div className="editor-preview-monitor flex h-full min-h-0 flex-col overflow-hidden bg-[var(--director-sequencer-surface)]">
             {/* 顶部信息条：媒体标题/元数据常驻在画面外的标题栏，不再悬浮遮挡画面内容 */}
-            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3">
+            <div data-has-error={Boolean(mediaErrorHint)} className="editor-preview-sourcebar flex h-9 shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                     {activeClip ? (
                         <>
@@ -375,7 +379,8 @@ export function EditorPreviewMonitor() {
                 )}
             </div>
             {/* 预览画面：恒黑舞台，占满控制条以上剩余空间（Concat 监视器风格） */}
-            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black p-6">
+            <div className="editor-preview-viewport relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black p-6">
+                <EditorPreviewStage enabled={studio} ratio={(project?.output?.width || 1280) / (project?.output?.height || 720)}>
                 {showEmpty ? (
                     <div className="flex flex-col items-center gap-3 text-center">
                         <div className="grid size-14 place-items-center rounded-xl bg-white/10">
@@ -412,6 +417,8 @@ export function EditorPreviewMonitor() {
                         onError={handleMediaError}
                     />
                 ) : null}
+                {overlay?.(project, playbackMs, { playing, speed })}
+                </EditorPreviewStage>
             </div>
 
             {/* 播放控制条：画面下方的独立一行（Concat 布局），不悬浮叠加、无进度条；
@@ -419,7 +426,7 @@ export function EditorPreviewMonitor() {
                 宽度自适应见上方 transportWidth 逻辑。 */}
             <div
                 ref={transportRef}
-                className={`grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3 ${
+                className={`editor-preview-transport grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3 ${
                     allowScroll ? "overflow-x-auto [scrollbar-width:thin]" : ""
                 }`}
             >
@@ -455,7 +462,7 @@ export function EditorPreviewMonitor() {
                         aria-label={playing ? "暂停" : "播放"}
                         onClick={toggle}
                         disabled={durationMs <= 0}
-                        className={`grid size-7 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                        className={`${studio ? "editor-preview-play" : ""} grid size-7 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40 ${
                             playing
                                 ? "bg-[var(--director-dock-active-surface)] text-[var(--director-dock-fg-strong)]"
                                 : "text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]"

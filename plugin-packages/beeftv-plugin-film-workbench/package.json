@@ -1,0 +1,7 @@
+{
+  "name": "beeftv-plugin-film-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "画布成片导出台，复用宿主本地渲染任务。"
+}

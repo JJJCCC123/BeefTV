@@ -18,6 +18,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import { authoritativeNodeOutcome } from "@/lib/canvas/canvas-node-failure-state";
 import type { GenerationTask } from "@/services/api/task-center";
 import { readNodeLiveTaskTelemetry } from "@/stores/use-generation-task-telemetry";
+import { hasCanvasNodeExecutor } from "@/lib/plugins/node-executor";
 
 /**
  * 画布节点失败展示与可执行动作的统一读取视图。
@@ -62,7 +63,7 @@ const LEGACY_INTERRUPTED_GENERATION_DETAILS = "页面刷新后生成已中断，
 
 function nodeNeedsGenerationRecovery(node: CanvasNodeData) {
     const metadata = node.metadata;
-    if (!metadata || metadata.generationErrorCode === "result_target_unavailable" || isFileUploadInProgress(metadata) || isDepthCaptureResultNode(node)) return false;
+    if (!metadata || hasCanvasNodeExecutor(node) || metadata.generationErrorCode === "result_target_unavailable" || isFileUploadInProgress(metadata) || isDepthCaptureResultNode(node)) return false;
     const pendingAgentContinuation = metadata.agentGenerationContinuation?.status === "pending";
     const aggregateBatchRoot = metadata.isBatchRoot && metadata.batchChildIds?.length && !metadata.taskId;
     if (aggregateBatchRoot && !pendingAgentContinuation) return false;

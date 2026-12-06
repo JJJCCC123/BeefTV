@@ -6,7 +6,7 @@ import {
 } from "@/lib/canvas/canvas-node-metadata-contract";
 import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 
-// Live generation polling telemetry for active (queued/running) tasks only.
+// Live generation polling telemetry while generating or fetching local results.
 // Kept in memory rather than persisted node metadata so progress/stage/heartbeat
 // polls update active node cards without dirtying or saving the canvas document
 // on every poll tick. Terminal or settled transitions delete the entry so

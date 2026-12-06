@@ -215,6 +215,9 @@ func TestTaskWaitReportsMaterializationFailure(t *testing.T) {
 	if result.Tasks[0].State != taskWaitFailed || result.Tasks[0].Reason != "materialization_failed" {
 		t.Fatalf("物化失败原因不正确: %+v", result.Tasks[0])
 	}
+	if result.Tasks[0].Outcome == nil || *result.Tasks[0].Outcome != *failed.Outcome {
+		t.Fatalf("等待结果必须携带后端原始重生成许可: %+v", result.Tasks[0])
+	}
 }
 
 func TestTaskWaitDoesNotReportFailedWhileOtherTasksRun(t *testing.T) {

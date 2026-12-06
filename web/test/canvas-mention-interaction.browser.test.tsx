@@ -101,7 +101,7 @@ beforeAll(async () => {
         },
     });
 
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
     page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.on("pageerror", (err) => console.error("PAGE ERROR:", err));
     await page.goto(`http://127.0.0.1:${server.port}/`);
@@ -127,6 +127,34 @@ async function clearRichEditor(page: Page, input: ReturnType<Page["locator"]>) {
     await input.focus();
     await page.waitForTimeout(50);
 }
+
+test("persisted skill references show Chinese names when the catalog arrives without editing the prompt", async () => {
+    const input = page.getByRole("textbox", { name: "deferred-skill-editor" });
+    const raw = "技能：@[skill:storyboard-auto]\n请整理分场剧本。";
+    expect(await input.innerText()).toBe(raw);
+    await input.focus();
+    await input.evaluate(element => {
+        const range = document.createRange();
+        range.setStart(element.firstChild!, 3);
+        range.collapse(true);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+    });
+    // A background catalog response does not move focus to a button.
+    await page.locator("#load-skill-catalog").evaluate(element => (element as HTMLButtonElement).click());
+    const chip = input.locator(".canvas-resource-inline-mention.is-skill");
+    await chip.waitFor({ state: "visible", timeout: 1500 });
+    expect(await chip.innerText()).toContain("智能分镜技能");
+    expect(await chip.getAttribute("data-mention-token")).toBe("@[skill:storyboard-auto]");
+    expect(await input.evaluate(element => document.activeElement === element && window.getSelection()?.anchorOffset === 3)).toBe(true);
+    await page.locator("#rename-skill").evaluate(element => (element as HTMLButtonElement).click());
+    expect(await chip.innerText()).toContain("剧本模板改编");
+    expect(await page.locator("#deferred-skill-prompt").textContent()).toBe(raw);
+    expect(await page.locator("#deferred-skill-changes").textContent()).toBe("0");
+    await page.locator("#unload-skill-catalog").evaluate(element => (element as HTMLButtonElement).click());
+    expect(await chip.count()).toBe(0);
+    expect(await input.innerText()).toBe(raw);
+}, 10000);
 
 test("Scenario 1: Personal asset library navigation, back button, selection and no ghost clicks", async () => {
     const input = page.getByRole("textbox", { name: "rich-editor" });

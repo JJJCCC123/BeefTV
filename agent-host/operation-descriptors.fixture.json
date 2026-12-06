@@ -501,6 +501,7 @@
         "kind": {
           "type": "string",
           "enum": [
+            "text",
             "image",
             "video",
             "audio",
@@ -553,6 +554,7 @@
         },
         "kind": {
           "enum": [
+            "text",
             "image",
             "video",
             "audio",
@@ -612,6 +614,7 @@
         },
         "kind": {
           "enum": [
+            "text",
             "image",
             "video",
             "audio",
@@ -2179,6 +2182,7 @@
               "kind": {
                 "type": "string",
                 "enum": [
+                  "text",
                   "image",
                   "video",
                   "audio"

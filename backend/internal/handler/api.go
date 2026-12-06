@@ -9,6 +9,7 @@ import (
 	"infinite-canvas/backend/internal/appearance"
 	"infinite-canvas/backend/internal/asset"
 	"infinite-canvas/backend/internal/canvas"
+	"infinite-canvas/backend/internal/characterlibrary"
 	"infinite-canvas/backend/internal/diagnostics"
 	localplayback "infinite-canvas/backend/internal/playback"
 	localproject "infinite-canvas/backend/internal/project"
@@ -105,6 +106,9 @@ func registerDesktopCanvasAPI(api *gin.RouterGroup, svc CanvasAPIService, depend
 		dataDir = svc.DataDir()
 	}
 	RegisterDesktopSkillRoutes(api, svc, skillsDomain)
+	if svc != nil && svc.Database() != nil {
+		registerCharacterLibraryRoutes(api, svc, characterlibrary.New(svc.Database()))
+	}
 	RegisterDesktopUserDataRoutes(api, svc, canvasDomain, promptDomain, assetLibrary, resourceDomain, playbackDomain, svc, svc, svc)
 	RegisterCreativeBibleRoutes(api, svc)
 	// 登记表在进程内单实例（避免每请求新建导致并发丢记录）。
@@ -127,6 +131,15 @@ func registerDesktopCanvasAPI(api *gin.RouterGroup, svc CanvasAPIService, depend
 	RegisterAgentProxyRoutes(api, svc, clients, uiSessions, dependencies.AssistantHost)
 	// 宿主生命周期：配置当前文本模型与启动命令，显式启停；未配置时返回明确未就绪。
 	RegisterAgentHostLifecycleRoutes(api, svc, dependencies.AssistantHost)
+	if dependencies.CodexChat != nil {
+		registerLocalChatRoutes(api, svc, dependencies.CodexChat, dependencies.DesktopTrust, "/codex")
+	}
+	if dependencies.WorkBuddyChat != nil {
+		registerLocalChatRoutes(api, svc, dependencies.WorkBuddyChat, dependencies.DesktopTrust, "/workbuddy")
+	}
+	if dependencies.RedrawRuntime != nil {
+		registerRedrawFlowRoutes(api, svc, dependencies.RedrawRuntime, dependencies.DesktopTrust)
+	}
 	RegisterChunkedUploadRoutes(api, svc, false)
 	RegisterDiagnosticsRoutes(api, svc)
 	RegisterPluginRoutes(api, svc, false)

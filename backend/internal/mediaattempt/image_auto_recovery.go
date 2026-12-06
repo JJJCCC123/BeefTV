@@ -426,7 +426,7 @@ func (s *Service) FailedImageResultWith(ctx context.Context, task model.Task, se
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, "", err
 	}
-	images, err := generation.ImageDataURLs(payload)
+	images, err := generation.ImageDataURLs(payload, wire.URL)
 	if err != nil {
 		return nil, "", err
 	}

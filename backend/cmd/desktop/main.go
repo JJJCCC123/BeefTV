@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"infinite-canvas/backend/internal/appearance"
 	"infinite-canvas/backend/internal/desktopstorage"
 	"infinite-canvas/backend/internal/desktopupdate"
 	"infinite-canvas/backend/internal/webviewlock"
@@ -105,7 +106,7 @@ func desktopAppOptions(app *DesktopApp) *options.App {
 		}
 	}
 	opts := &options.App{
-		Title:            "BeefTV",
+		Title:            appearance.DefaultBrandName,
 		Width:            1440,
 		Height:           960,
 		BackgroundColour: &options.RGBA{R: 13, G: 15, B: 18, A: 255},

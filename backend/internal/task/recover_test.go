@@ -287,6 +287,7 @@ func TestManualRecoveryPopulatesTransientLastErrorWithoutSchemaMigration(t *test
 		func(model.Task) bool { return true },
 		func(model.Task) bool { return false },
 		func(context.Context, model.Task) error { return errors.New("remote error: tls: handshake failure") },
+		func(model.Task) (*model.Task, bool, error) { return nil, false, nil },
 		"user-1",
 		imageTask.ID,
 	)

@@ -8,11 +8,13 @@ import { compatibleModelInGroup, configuredModelDisplayName, groupModelsByDispla
 import { cn } from "@/lib/utils";
 import { modelDisplayName, modelIcon, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import { ModelProviderMenu, modelMenuSurface } from "@/components/model-provider-menu";
+import { ModelProviderMenu, modelMenuSurface, type ModelProviderAction } from "@/components/model-provider-menu";
 import { ModelLogo } from "@/components/model-logo";
 import { videoPricingDisplayLines } from "@/lib/video-pricing";
 
-type ModelPickerProps = {
+export type ModelPickerAction = { id: string; label: string; description?: string; disabled?: boolean; onSelect: () => void };
+
+export type ModelPickerProps = {
     config: AiConfig;
     value?: string;
     onChange: (model: string) => void;
@@ -26,6 +28,8 @@ type ModelPickerProps = {
     requirements?: ModelRequirements;
     showConfiguredModelName?: boolean;
     showVideoPriceDetails?: boolean;
+    actions?: ModelPickerAction[];
+    providers?: ModelProviderAction[];
 };
 
 export function ModelPicker({
@@ -42,6 +46,8 @@ export function ModelPicker({
     requirements,
     showConfiguredModelName = false,
     showVideoPriceDetails = true,
+    actions = [],
+    providers = [],
 }: ModelPickerProps) {
     const providerMenu = variant === "canvas" && Boolean(capability);
     const pickerId = useId();
@@ -125,7 +131,7 @@ export function ModelPicker({
     }, [open]);
 
     const setPickerOpen = (nextOpen: boolean) => {
-        if (nextOpen && !options.length) onMissingConfig?.();
+        if (nextOpen && !options.length && !actions.length && !providers.length) onMissingConfig?.();
         if (nextOpen) {
             window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
             notifyCanvasPopoverOpen(pickerId);
@@ -138,7 +144,7 @@ export function ModelPicker({
     };
     const focusMenuOption = (last = false) => {
         window.requestAnimationFrame(() => {
-            const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)');
+            const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled), [data-model-picker-action]:not(:disabled)');
             const target = last ? buttons?.item((buttons?.length || 1) - 1) : buttons?.item(0);
             target?.focus();
         });
@@ -157,7 +163,7 @@ export function ModelPicker({
             return;
         }
         if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)'));
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled), [data-model-picker-action]:not(:disabled)'));
         if (!buttons.length) return;
         event.preventDefault();
         const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -224,9 +230,15 @@ export function ModelPicker({
             </button>
         );
     };
+    const actionMenu = actions.length ? <div className="provider-model-actions" aria-label="其他生成方案">
+        {actions.map(action => <button key={action.id} type="button" data-model-picker-action className="provider-model-menu-row" disabled={action.disabled}
+            onClick={() => { setOpen(false); action.onSelect(); }}>
+            <span className="provider-model-menu-row-copy"><span>{action.label}</span>{action.description ? <span className="provider-model-action-description">{action.description}</span> : null}</span>
+        </button>)}
+    </div> : null;
     const content = providerMenu && capability ? (
         <div ref={menuRef} onKeyDown={handleMenuKeyDown} data-canvas-no-zoom onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-            {optionGroups.length ? <ModelProviderMenu groups={optionGroups} current={current} capability={capability} theme={theme} renderOption={renderModelOption} /> : <div role="listbox" aria-label={placeholder} className="canvas-model-picker-empty provider-model-empty">{emptyModelLabel(config, capability)}</div>}
+            {optionGroups.length || providers.length ? <ModelProviderMenu groups={optionGroups} providers={providers.map(provider => ({ ...provider, onSelect: () => { setOpen(false); provider.onSelect(); } }))} current={current} capability={capability} theme={theme} renderOption={renderModelOption} footer={actionMenu} /> : <div className="provider-model-menu" style={{ color: theme.node.text, "--provider-model-border": theme.toolbar.border, "--provider-model-active": theme.toolbar.activeBg, "--provider-model-description": theme.node.muted } as CSSProperties}><div role="listbox" aria-label={placeholder} className="canvas-model-picker-empty provider-model-empty">{emptyModelLabel(config, capability)}</div>{actionMenu}</div>}
         </div>
     ) : (
         <div
@@ -304,7 +316,7 @@ export function ModelPicker({
                     ref={triggerRef}
                     type="button"
                     className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
-                    aria-haspopup={providerMenu && optionGroups.length ? "dialog" : "listbox"}
+                    aria-haspopup={providerMenu && (optionGroups.length || providers.length) ? "dialog" : "listbox"}
                     aria-expanded={open}
                     aria-invalid={Boolean(currentCompatibilityError) || undefined}
                     aria-label={triggerLabel}

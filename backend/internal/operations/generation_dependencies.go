@@ -34,7 +34,11 @@ func validateGenerationDependencies(doc map[string]any, nodes map[string]map[str
 		if targetKind == "" {
 			targetKind = nodeGenerationKind(nodes[target])
 		}
-		for _, id := range graph.references(target, targetKind) {
+		references := graph.references(target, targetKind)
+		if targetKind == "text" {
+			references = graph.selectedReferences(target, targetKind)
+		}
+		for _, id := range references {
 			if !graph.ready(id, map[string]bool{}) || (id != target && batch[id]) {
 				failed = true
 				if !seen[id] {
@@ -65,6 +69,16 @@ var generationDependencyMention = regexp.MustCompile(`@\[(node|asset):([^\]]+)\]
 var generationDependencyNodeMention = regexp.MustCompile(`@\[node:([^\]]+)\]`)
 
 func (g generationDependencyGraph) references(target, kind string) []string {
+	media := []string{}
+	for _, id := range g.selectedReferences(target, kind) {
+		if label := g.label(id); label != "文本" && (label != "" || g.nodes[id] == nil) {
+			media = append(media, id)
+		}
+	}
+	return media
+}
+
+func (g generationDependencyGraph) selectedReferences(target, kind string) []string {
 	inputs := g.inputs(target, "")
 	if config := g.config[target]; config != "" {
 		if configured := g.inputs(config, target); len(configured) > 0 {
@@ -130,13 +144,7 @@ func (g generationDependencyGraph) references(target, kind string) []string {
 			}
 		}
 	}
-	media := []string{}
-	for _, id := range selected {
-		if label := g.label(id); label != "文本" && (label != "" || g.nodes[id] == nil) {
-			media = append(media, id)
-		}
-	}
-	return media
+	return selected
 }
 
 func dependencyMentionBoundary(suffix string) bool {
@@ -151,7 +159,7 @@ func dependencyMentionBoundary(suffix string) bool {
 func (g generationDependencyGraph) inputs(target, exclude string) []string {
 	ids := []string{}
 	for _, id := range g.incoming[target] {
-		if id != exclude && g.label(id) != "" {
+		if id != exclude && (g.label(id) != "" || isTextGenerationInput(g.nodes[id])) {
 			ids = append(ids, id)
 		}
 	}

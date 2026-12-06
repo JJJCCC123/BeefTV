@@ -60,9 +60,19 @@ bun run dev
 
 `cmd/server` 在未设置 `CANVAS_BACKEND_ADDR` 时只监听 `127.0.0.1:8080`。服务端 profile 没有桌面启动令牌，默认不把工作区 API 暴露到局域网。需要同一台机器上的其他网卡、局域网客户端，或容器网络访问时，显式设置 `CANVAS_BACKEND_ADDR=:8080` 或 `0.0.0.0:8080`。只给本机用时保持 `127.0.0.1:8080`。镜像默认也是容器内回环；Compose 文件里的 `:8080` 是给同网络的 web 容器用的，不要把后端 `8080` 发布到宿主机的所有网卡。
 
-## 时间线字幕转写（whisper.cpp）
+本地模式默认同时执行最多 10 个生成任务，每次提交后随机间隔 1～5 秒再发送下一个新生成请求，批量提交的其余任务在本地排队。查询原任务和下载已有结果不受提交间隔影响。`CANVAS_WORKER_CONCURRENCY` 与 `CANVAS_CHANNEL_CONCURRENCY` 可分别覆盖工作线程和渠道的默认并发数。
 
-时间线“字幕转写”由**本地 whisper.cpp server** 执行：后端将片段音频预处理为 16k mono wav 后，POST 到 `CANVAS_WHISPER_BASE_URL/inference`（whisper server 原生接口，`response_format=verbose_json`）。未配置该地址时，转写任务会立即明确失败，提示“撰写失败未配置本地转写服务”。
+## 时间线字幕转写
+
+桌面版安装本地字幕组件后，时间线“字幕转写”默认调用随应用携带的运行器，无需手工启动服务。宿主提取单声道 16 kHz WAV，字幕插件在本地使用 FunASR、Paraformer 与 VAD 识别文字和发音时间，返回字幕片段并生成 SRT。识别与模型运行使用独立 Python 环境，不依赖其他项目目录，也不调用云端模型；当前组件用于中文，使用 CPU 避免占用视频生成显存。
+
+组件放在可执行文件相邻的 `agent-host/transcription-runtime/`。`runtime.json` 声明相对此目录的 `executable` 与 `args`，运行器通过标准输入接收 `{ audioPath, language }`，标准输出只返回 `{ segments: [{ startMs, endMs, text }], language }` 或面向用户的 `{ error }`。宿主沿用素材归属校验、任务取消、时码校验与字幕烧录流程。开发环境可设置 `CANVAS_TRANSCRIPTION_RUNTIME` 指向组件的 `runtime.json`。
+
+Windows 可使用已安装 FunASR 的 Python 执行 `scripts/package-subtitle-runtime.py --model-root <模型目录> --output <应用目录>/agent-host/transcription-runtime`，复制解释器、依赖以及 `paraformer`、`vad` 两个模型目录，生成可移动组件。大模型与运行时属于本地构建产物，不提交仓库。
+
+在剪辑台开启“自动生成并烧录字幕”后，自动回填的视频会同步补齐字幕；开启自动导出后，会等待识别完成再渲染。已有人工字幕保留，识别失败不覆盖现有字幕。手动“识别并替换字幕”用于重新识别。
+
+也可显式设置 `CANVAS_WHISPER_BASE_URL` 使用 whisper.cpp server：后端将音频 POST 到 `/inference`（`response_format=verbose_json`）。显式服务地址优先于本地组件。两者均未安装或配置时任务明确失败。
 
 ### 安装 whisper-server
 

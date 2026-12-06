@@ -340,6 +340,7 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 onToggleDialog={(node) => setDialogNodeId((current) => (current === node.id ? null : node.id))}
                 onGenerateImage={generation.generateImageFromTextNode}
                 onUpload={(node) => uploads.handleUploadRequest(node.id)}
+                onClearVideoContent={(node) => void mediaSelection.clearVideoContent(node)}
                 onDownload={downloadNodeImage}
                 onSaveAsset={(node) => void saveNodeAsset(node)}
                 onAnnotate={(node) => setAnnotationNodeId(node.id)}

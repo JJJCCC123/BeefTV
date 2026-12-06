@@ -257,7 +257,7 @@ export function contributeSlot<K extends PluginSlotName>(
                 : slot === "canvas.toolbar.selection"
                   ? "selection"
                   : "node-hover";
-        registerToolbarTools([
+        if (!toolPayload.render) registerToolbarTools([
             {
                 id: `plugin:${pluginId}:${toolbarId}:${toolPayload.id}`,
                 toolbar: toolbarId,

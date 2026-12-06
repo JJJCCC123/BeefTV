@@ -11,8 +11,8 @@ import { syncPartnerCatalogFromBackend } from "@/services/plugin-sync";
 import { isDesktopShellOrigin } from "@/lib/desktop-shell";
 import { mergeFetchedChannelModelProfiles, type ChannelModelCatalogItem } from "@/lib/channel-model-catalog";
 import { normalizeChannelBaseUrl } from "@/lib/channel-url";
-import { builtinProtocolsAvailable, getBuiltinPresetsVersion, livePartnerSyncIssues, markPartnersNoticed, subscribeBuiltinPresets } from "@/lib/builtin-service-presets";
-import { CAPABILITY_LABELS, MODEL_SERVICE_PRESETS, createPluginServiceChannel, createServicePresetChannel, createVendorPresetChannel, isBuiltinPresetService, isTopazUpscaleChannel, partnerServicePresets, pluginServices, presetCatalogFor, presetKeysUrl, presetModelCount, presetPluginId, presetPromoText, builtinPresetDescription, builtinPresetIntro, serviceConnectionError, serviceModelProfile, servicePresetFor, standardServicePresets, vendorPresetFor, vendorPresets, type ModelServicePresetId, type VendorPreset } from "@/lib/model-service-presets";
+import { builtinProtocolsAvailable, getBuiltinPresetsVersion, subscribeBuiltinPresets } from "@/lib/builtin-service-presets";
+import { CAPABILITY_LABELS, MODEL_SERVICE_PRESETS, createPluginServiceChannel, createServicePresetChannel, createVendorPresetChannel, isBuiltinPresetService, isTopazUpscaleChannel, pluginServices, presetCatalogFor, presetKeysUrl, presetModelCount, presetPluginId, presetPromoText, builtinPresetDescription, builtinPresetIntro, serviceConnectionError, serviceModelProfile, servicePresetFor, standardServicePresets, vendorPresetFor, vendorPresets, type ModelServicePresetId, type VendorPreset } from "@/lib/model-service-presets";
 import { capabilityForAssignedProtocol, hasUserModelCapability } from "@/lib/model-capabilities";
 import { serviceCredentialGuide } from "@/lib/service-credentials";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
@@ -394,8 +394,6 @@ export function ModelServiceEditor({ initial, onClose, onSave }: { initial?: Mod
             <div className="flex justify-end gap-2"><Button onClick={onClose}>取消</Button><Button type="primary" htmlType="submit" loading={saving}>保存</Button></div>
         </Form>
     </AppModal>;
-    const initialPresetId = initial ? servicePresetFor(initial) : undefined;
-    const partnerList = partnerServicePresets(initialPresetId);
     const standardList = standardServicePresets();
     const selectedPreset = MODEL_SERVICE_PRESETS.find((item) => item.id === presetId) ?? standardList[0];
     const presetWebsite = selectedPreset.website;
@@ -407,19 +405,8 @@ export function ModelServiceEditor({ initial, onClose, onSave }: { initial?: Mod
     const builtinPluginWarning = isBuiltinPresetService(presetId) && !protocolLoading && !builtinReady
         ? `请先在左侧「插件」中心启用 ${selectedPreset.name} 插件，再使用预置模型与协议。`
         : "";
-    const partnerSyncIssues = !initial ? livePartnerSyncIssues() : [];
-    const partnerSyncWarning = partnerSyncIssues.length > 0
-        ? partnerSyncIssues.map((item) => `${item.name}：${item.error}`).join("；")
-        : "";
     const activeKeysUrl = !pluginService && !vendor ? presetKeysUrl(presetId) : undefined;
     const activePromoText = !pluginService && !vendor ? presetPromoText(presetId) : undefined;
-    const activePartnerIdsKey = partnerList.map((item) => item.id).join(",");
-
-    useEffect(() => {
-        if (!initial && activePartnerIdsKey) {
-            markPartnersNoticed(activePartnerIdsKey.split(","));
-        }
-    }, [initial, activePartnerIdsKey]);
 
     const openPartnerKeysPage = (event: React.MouseEvent<HTMLAnchorElement>) => {
         const targetUrl = event.currentTarget.href;
@@ -452,18 +439,7 @@ export function ModelServiceEditor({ initial, onClose, onSave }: { initial?: Mod
         <div className="model-service-body" aria-busy={busy} inert={busy}>
             {step === 0 ? <div className="model-service-connection">
                 <aside className="model-service-providers" aria-label="选择服务商">
-                    {partnerList.length > 0 && <>
-                        <p className="model-service-section-label">合作伙伴</p>
-                        {partnerList.map((preset) => {
-                            const selected = !pluginService && !vendor && presetId === preset.id;
-                            return <button key={preset.id} type="button" disabled={busy || Boolean(initial)} aria-pressed={selected} className="model-service-provider" onClick={() => choosePreset(preset.id)}>
-                                <ModelLogo icon={preset.icon} size={24} />
-                                <span>{preset.name}</span>
-                                {selected && <Check className="model-service-provider-check" size={15} aria-hidden />}
-                            </button>;
-                        })}
-                    </>}
-                    <p className="model-service-section-label">{partnerList.length > 0 ? "通用与直连" : "选择服务商"}</p>
+                    <p className="model-service-section-label">选择服务商</p>
                     {standardList.map((preset) => {
                         const selected = !pluginService && !vendor && presetId === preset.id;
                         return <button key={preset.id} type="button" disabled={busy || Boolean(initial)} aria-pressed={selected} className="model-service-provider" onClick={() => choosePreset(preset.id)}>
@@ -531,11 +507,10 @@ export function ModelServiceEditor({ initial, onClose, onSave }: { initial?: Mod
             </div>}
         </div>
         {/* 提示放在滚动区外面：表单长的时候，滚到底部才看到的错误等于没提示。 */}
-        {(error || notice || credential.conflict || builtinPluginWarning || partnerSyncWarning) && <div className="model-service-feedback">
+        {(error || notice || credential.conflict || builtinPluginWarning) && <div className="model-service-feedback">
             {/* 凭证混用不等到点按钮才说：选完模型就应该看到要拆连接。 */}
             {(error || credential.conflict) && <Alert type="error" showIcon title={error || credential.conflict} />}
             {builtinPluginWarning && <Alert type="warning" showIcon title={builtinPluginWarning} />}
-            {partnerSyncWarning && <Alert type="warning" showIcon title={partnerSyncWarning} />}
             {notice && <Alert type="info" showIcon title={notice} />}
         </div>}
         <div className="model-service-footer">{step === 1 && <span>保存后，可在创作页选择这些模型</span>}<div>

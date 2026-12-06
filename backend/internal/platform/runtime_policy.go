@@ -17,14 +17,15 @@ import (
 const runtimePolicySettingKey = "runtime_policy"
 
 const (
-	maxRuntimeUploadMB       int64 = 2048
-	maxRuntimeRelayMB        int64 = 999
-	maxRuntimeStorageGB      int64 = 999
-	maxRuntimeDataMB         int64 = 999_999
-	maxRuntimeCount          int64 = 999_999_999
-	maxRuntimeRate                 = 999_999
-	maxRuntimeConcurrency          = 999
-	maxRuntimeTimeoutMinutes       = 9_999
+	maxRuntimeUploadMB         int64 = 2048
+	maxRuntimeRelayMB          int64 = 999
+	maxRuntimeStorageGB        int64 = 999
+	maxRuntimeDataMB           int64 = 999_999
+	maxRuntimeCount            int64 = 999_999_999
+	maxRuntimeRate                   = 999_999
+	maxRuntimeConcurrency            = 999
+	localGenerationConcurrency       = 10
+	maxRuntimeTimeoutMinutes         = 9_999
 )
 
 type RuntimeResourcePolicy struct {
@@ -146,7 +147,9 @@ func selfUseRuntimePolicy() RuntimePolicySetting {
 		Unlimited:               true,
 	}
 	value.Task = RuntimeTaskPolicy{
-		WorkerConcurrency: maxRuntimeConcurrency, ChannelConcurrency: maxRuntimeConcurrency, ActiveTaskLimit: maxRuntimeConcurrency,
+		WorkerConcurrency:   effectiveChannelConcurrencyLimit(envInt("CANVAS_WORKER_CONCURRENCY", localGenerationConcurrency)),
+		ChannelConcurrency:  effectiveChannelConcurrencyLimit(envInt("CANVAS_CHANNEL_CONCURRENCY", localGenerationConcurrency)),
+		ActiveTaskLimit:     maxRuntimeConcurrency,
 		ImageTimeoutMinutes: maxRuntimeTimeoutMinutes, TextTimeoutMinutes: maxRuntimeTimeoutMinutes,
 		AudioTimeoutMinutes: maxRuntimeTimeoutMinutes, VideoTimeoutMinutes: maxRuntimeTimeoutMinutes,
 		StoryboardTimeoutMinutes: maxRuntimeTimeoutMinutes, DefaultTimeoutMinutes: maxRuntimeTimeoutMinutes,

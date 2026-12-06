@@ -51,7 +51,7 @@ type CanvasStore = {
     hydrated: boolean;
     projects: CanvasProject[];
     folders: CanvasFolder[];
-    createProject: (title?: string, projectId?: string, workspaceProjectId?: string) => string;
+    createProject: (title?: string, projectId?: string, workspaceProjectId?: string, canvasId?: string) => string;
     createFolder: (name?: string) => string;
     renameFolder: (id: string, name: string) => void;
     deleteFolder: (id: string) => void;
@@ -136,9 +136,9 @@ export const useCanvasStore = create<CanvasStore>()(
             hydrated: false,
             projects: [],
             folders: [],
-            createProject: (title = "未命名画布", projectId, workspaceProjectId) => {
+            createProject: (title = "未命名画布", projectId, workspaceProjectId, id = nanoid()) => {
+                if (get().projects.some(project => project.id === id)) throw new Error("画布已存在");
                 const now = new Date().toISOString();
-                const id = nanoid();
                 const appearanceDefault = readCanvasAppearanceDefault();
                 const project: CanvasProject = {
                     id,
@@ -202,6 +202,8 @@ export const useCanvasStore = create<CanvasStore>()(
                     workspaceProjectId: undefined,
                     projectId: source.projectId,
                     folderId: source.folderId,
+                    sourceDirectory: source.sourceDirectory,
+                    redrawWorkflow: source.redrawWorkflow ? cloneCanvasValue(source.redrawWorkflow) : undefined,
                     title: source.title || "导入画布",
                     canvasTitle: source.canvasTitle,
                     createdAt: source.createdAt || now,

@@ -23,6 +23,8 @@ export type CanvasUploadTarget = {
     nodeId?: string;
     referenceToNodeId?: string;
     position?: Position;
+    mediaKind?: "image" | "audio";
+    onImported?: (nodeIds: string[]) => Promise<void>;
 };
 
 type UseCanvasUploadDndOptions = {
@@ -112,11 +114,11 @@ export function useCanvasUploadDnd({
         });
         const current = () => guard.alive();
         const uploadTarget = uploadTargetRef.current;
-        const supportedFiles = files.filter((file) => uploadTarget?.referenceToNodeId
+        const supportedFiles = files.filter((file) => uploadTarget?.mediaKind ? uploadNodeType(file) === uploadTarget.mediaKind : uploadTarget?.referenceToNodeId
             ? uploadNodeType(file) === CanvasNodeType.Image
             : Boolean(resolveScriptOrUploadNodeType(file, uploadNodeType(file))));
         if (!supportedFiles.length) {
-            message.warning(uploadTarget?.referenceToNodeId ? "请选择图片作为导演台参考素材" : "请选择图片、视频、音频或剧本/文档文件 (.docx/.txt/.md)");
+            message.warning(uploadTarget?.mediaKind ? `请选择${uploadTarget.mediaKind === "audio" ? "音频" : "图片"}素材` : uploadTarget?.referenceToNodeId ? "请选择图片作为导演台参考素材" : "请选择图片、视频、音频或剧本/文档文件 (.docx/.txt/.md)");
             return false;
         }
         const center = uploadTarget?.position || getCanvasCenter();
@@ -135,6 +137,8 @@ export function useCanvasUploadDnd({
             if (createdId) createdIds.push(createdId);
         }
         if (!createdIds.length || !current()) return false;
+        await uploadTarget?.onImported?.(createdIds);
+        if (!current()) return false;
         let linkedReferenceCount = 0;
         if (uploadTarget?.referenceToNodeId) {
             const linked = connectDirectorReferenceNodes(
@@ -173,6 +177,7 @@ export function useCanvasUploadDnd({
     const handleImportUrl = useCallback(async (url: string, kind: "image" | "video" | "audio") => {
         if (!isReferenceHTTPSLink(url)) throw new Error("请填写不含账号密码的 HTTPS 素材网址");
         const target = uploadTargetRef.current;
+        if (target?.mediaKind && kind !== target.mediaKind) throw new Error("请选择与当前参考一致的素材类型");
         if (target?.referenceToNodeId && kind !== "image") throw new Error("导演台参考素材请选择图片");
         const type = kind === "image" ? CanvasNodeType.Image : kind === "video" ? CanvasNodeType.Video : CanvasNodeType.Audio;
         const existing = target?.nodeId ? nodesRef.current.find((node) => node.id === target.nodeId) : undefined;
@@ -209,6 +214,8 @@ export function useCanvasUploadDnd({
         nodesRef.current = applyImportedNode(nodesRef.current);
         setNodes(applyImportedNode);
         const persisted = await persistMediaNode(node, guard.signal);
+        if (!guard.alive()) return false;
+        await target?.onImported?.([node.id]);
         if (!guard.alive()) return false;
         if (!persisted) {
             selectInsertedNode(node.id, "close");

@@ -32,6 +32,31 @@ function connection(fromNodeId: string): CanvasConnection {
 }
 
 describe("canvas node generation position mentions", () => {
+    test("图片的独立草稿不追加连线总方案，仍保留连线参考图", () => {
+        const target = { ...targetNode(), type: CanvasNodeType.Image, metadata: { composerContent: "只画圆形草编蒲团" } };
+        const plan = node("plan", CanvasNodeType.Text, "道具总方案：蒲团、栏杆、桃子、金箍棒");
+        const image = node("reference", CanvasNodeType.Image, "data:image/png;base64,a");
+        const context = buildNodeGenerationContext(target.id, [plan, image, target], [connection(plan.id), connection(image.id)], target.metadata.composerContent, []);
+        expect(context.prompt).toBe("只画圆形草编蒲团");
+        expect(context.textCount).toBe(0);
+        expect(context.referenceImages.map((image) => image.id)).toEqual([image.id]);
+    });
+
+    test("图片独立草稿显式引用文本时仍带入所选内容", () => {
+        const target = { ...targetNode(), type: CanvasNodeType.Image, metadata: { composerContent: "参考 @文本1 画蒲团" } };
+        const plan = node("plan", CanvasNodeType.Text, "蒲团的草编纹理");
+        const context = buildNodeGenerationContext(target.id, [plan, target], [connection(plan.id)], target.metadata.composerContent, []);
+        expect(context.prompt).toContain("蒲团的草编纹理");
+        expect(context.textCount).toBe(1);
+    });
+
+    test("没有独立草稿的图片仍可直接使用连线文本", () => {
+        const target = { ...targetNode(), type: CanvasNodeType.Image, metadata: {} };
+        const text = node("prompt", CanvasNodeType.Text, "圆形草编蒲团");
+        const context = buildNodeGenerationContext(target.id, [text, target], [connection(text.id)], "四视角", []);
+        expect(context.prompt).toBe("四视角\n\n圆形草编蒲团");
+    });
+
     test("已有图片节点显式引用自身时作为图生图参考图提交", () => {
         const source = node("image-self", CanvasNodeType.Image, "data:image/png;base64,a");
         source.metadata.composerContent = "将 @图片1 图片变清晰";

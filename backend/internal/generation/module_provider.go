@@ -118,9 +118,8 @@ func ListModuleProviderModels(ctx context.Context, provider protocol.ModuleProvi
 		return nil, CatalogError(http.StatusBadGateway, "catalog_unsupported", "这个插件不提供模型列表，请手动添加模型", nil)
 	}
 	var listed []struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"displayName"`
-		Capability  string `json:"capability"`
+		modelcatalog.ChannelModelCatalogItem
+		Capability string `json:"capability"`
 	}
 	if err := json.Unmarshal(raw, &listed); err != nil {
 		return nil, CatalogError(http.StatusBadGateway, "catalog_response_invalid", "插件返回的模型列表格式不对", err)
@@ -138,11 +137,11 @@ func ListModuleProviderModels(ctx context.Context, provider protocol.ModuleProvi
 			continue
 		}
 		seen[id] = true
-		items = append(items, modelcatalog.ChannelModelCatalogItem{
-			ID:          id,
-			DisplayName: strings.TrimSpace(item.DisplayName),
-			ModelType:   modelcatalog.NormalizeCatalogModelType(firstNonEmpty(item.Capability, fallback)),
-		})
+		entry := item.ChannelModelCatalogItem
+		entry.ID = id
+		entry.DisplayName = strings.TrimSpace(entry.DisplayName)
+		entry.ModelType = modelcatalog.NormalizeCatalogModelType(firstNonEmpty(entry.ModelType, item.Capability, fallback))
+		items = append(items, entry)
 	}
 	return items, nil
 }

@@ -126,6 +126,8 @@ func TestResumableVideoDeadlineUsesResolvedSystemChannelProtocol(t *testing.T) {
 }
 
 func TestRuntimePolicyDefaultsAndSelfUseModeValidate(t *testing.T) {
+	t.Setenv("CANVAS_WORKER_CONCURRENCY", "")
+	t.Setenv("CANVAS_CHANNEL_CONCURRENCY", "")
 	if err := validateRuntimePolicy(defaultRuntimePolicy()); err != nil {
 		t.Fatalf("default runtime policy error = %v", err)
 	}
@@ -133,8 +135,8 @@ func TestRuntimePolicyDefaultsAndSelfUseModeValidate(t *testing.T) {
 	if err := validateRuntimePolicy(selfUse); err != nil {
 		t.Fatalf("self-use runtime policy error = %v", err)
 	}
-	if selfUse.Task.WorkerConcurrency != 999 || selfUse.Resource.ResourceUploadMB != 2048 || selfUse.Resource.GeneratedFileMB != 2048 || selfUse.Request.SystemRelayResponseMB != 999 {
-		t.Fatalf("self-use maxima = worker %d, upload %d, generated %d, relay %d", selfUse.Task.WorkerConcurrency, selfUse.Resource.ResourceUploadMB, selfUse.Resource.GeneratedFileMB, selfUse.Request.SystemRelayResponseMB)
+	if selfUse.Task.WorkerConcurrency != 10 || selfUse.Task.ChannelConcurrency != 10 || selfUse.Resource.ResourceUploadMB != 2048 || selfUse.Resource.GeneratedFileMB != 2048 || selfUse.Request.SystemRelayResponseMB != 999 {
+		t.Fatalf("self-use policy = worker %d, channel %d, upload %d, generated %d, relay %d", selfUse.Task.WorkerConcurrency, selfUse.Task.ChannelConcurrency, selfUse.Resource.ResourceUploadMB, selfUse.Resource.GeneratedFileMB, selfUse.Request.SystemRelayResponseMB)
 	}
 }
 

@@ -4,7 +4,9 @@ import { ArrowUp, LoaderCircle } from "lucide-react";
 
 import { GenerationCostLabel, useGenerationCostEstimateState } from "@/components/generation/generation-cost-badge";
 import { useOptionalBeefTVConnection } from "@/components/layout/beeftv-connection-provider";
-import { ModelPicker } from "@/components/model-picker";
+import { CanvasGenerationModelPicker } from "./canvas-generation-model-picker";
+import { usePluginSlot } from "@/lib/plugins/slot-registry";
+import { hasCanvasNodeExecutor } from "@/lib/plugins/node-executor";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { buildCanvasGenerationRequirements, buildGenerationConfig as buildNodeConfig, videoModelSelectionPatch } from "@/lib/canvas/canvas-generation-config";
 import type { CanvasTheme } from "@/lib/canvas-theme";
@@ -65,12 +67,13 @@ export function useCanvasNodeGenerationPreview({
     simpleMode: boolean;
     isRunning: boolean;
 }): CanvasNodeGenerationPanelPreview {
-    const { inputSummary, preflightError: livePreflightError } = useMemo(
+    const customExecution = hasCanvasNodeExecutor(node);
+    const { inputSummary, preflightError } = useMemo(
         () => resolveCanvasNodeGenerationPreview(node, mode, prompt, referenceNodes, referenceConnections, assets),
         [assets, mode, node, prompt, referenceConnections, referenceNodes],
     );
     const preferredReferenceMode = useCreationPreferencesStore((state) => state.preferences.videoReferenceMode ?? "all");
-    const requirements = buildCanvasGenerationRequirements(globalConfig, node, mode, inputSummary, preferredReferenceMode);
+    const requirements: ModelRequirements = customExecution ? { capability: mode } : buildCanvasGenerationRequirements(globalConfig, node, mode, inputSummary, preferredReferenceMode);
     const config = buildNodeConfig(globalConfig, node, mode, requirements);
     const availableModels = selectableModelsByCapability(config, mode);
     const resolvedRequirements: ModelRequirements = {
@@ -78,7 +81,8 @@ export function useCanvasNodeGenerationPreview({
         options: modelRequestOptions(config, mode),
         videoSeconds: mode === "video" ? config.videoSeconds : undefined,
     };
-    const currentModelCompatibilityError = !simpleMode && availableModels.length && config.model
+    const livePreflightError = customExecution ? "" : preflightError;
+    const currentModelCompatibilityError = !customExecution && !simpleMode && availableModels.length && config.model
         ? modelCompatibilityError(config, config.model, { ...requirements, videoSeconds: undefined, imageSize: undefined, options: undefined })
         : "";
     const priceChannel = resolveModelChannel(config, config.model);
@@ -166,6 +170,9 @@ export function CanvasNodePromptWarnings({
 }
 
 export function CanvasNodePromptFooterControls({
+    projectId,
+    prompt,
+    onUpdatePrompt,
     expanded,
     simpleMode,
     mode,
@@ -190,6 +197,9 @@ export function CanvasNodePromptFooterControls({
     onImageSettingsOpenChange,
     onSubmit,
 }: {
+    projectId: string;
+    prompt: string;
+    onUpdatePrompt: (prompt: string) => void;
     expanded: boolean;
     simpleMode: boolean;
     mode: CanvasGenerationMode;
@@ -215,9 +225,11 @@ export function CanvasNodePromptFooterControls({
     onSubmit: () => void;
 }) {
     const rememberImageSettings = useCreationPreferencesStore((state) => state.rememberImageSettings);
+    const hasModelActions = usePluginSlot("canvas.promptActions").some(({ payload }) => payload.placement === "model-picker" && payload.onClick && (!payload.nodeTypes?.length || payload.nodeTypes.includes(mode)));
     const { config, requirements, availableModels, resolvedRequirements, costDisplay, isSubmitDisabled } = preview;
     const monochromeAccent = theme.node.activeStroke;
-    const actionLabel = isRunning ? "生成中" : "生成";
+    const customExecution = hasCanvasNodeExecutor(node);
+    const actionLabel = customExecution ? (isRunning ? "执行中" : "执行任务") : (isRunning ? "生成中" : "生成");
 
     const submitControl = (() => {
         const button = (
@@ -261,7 +273,7 @@ export function CanvasNodePromptFooterControls({
 
     const videoCapabilities = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
 
-    const settingsControl = simpleMode ? null : mode === "text" ? (
+    const settingsControl = simpleMode || customExecution ? null : mode === "text" ? (
         <Tooltip title="文本生成份数（默认 1，可在生成配置中调整）">
             <InputNumber
                 size="small"
@@ -390,8 +402,9 @@ export function CanvasNodePromptFooterControls({
     return (
         <div className="canvas-node-composer-footer">
             <div className="canvas-node-composer-model">
-                {availableModels.length ? (
-                    <ModelPicker
+                {availableModels.length || hasModelActions ? (
+                    <CanvasGenerationModelPicker
+                        actionContext={{ canvasId: projectId, nodeId: node.id, nodeType: mode, prompt, setPrompt: onUpdatePrompt, model: config.model, aspectRatio: config.size, disabled: isRunning }}
                         className="!h-7 !min-w-0 !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
                         config={config}
                         value={config.model}

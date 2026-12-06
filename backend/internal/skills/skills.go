@@ -91,12 +91,13 @@ type SkillCategory struct {
 }
 
 type SkillListRequest struct {
-	Page     int
-	PageSize int
-	Scope    string
-	Search   string
-	Tag      string
-	Sort     string
+	Page      int
+	PageSize  int
+	Scope     string
+	Search    string
+	Tag       string
+	Sort      string
+	Directory string
 }
 
 type SkillList struct {
@@ -122,7 +123,7 @@ type SkillMutationRequest struct {
 
 func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error) {
 	req = normalizeSkillListRequest(req)
-	rows, total, err := s.repo.Skills(repository.SkillListFilter{
+	filter := repository.SkillListFilter{
 		UserID: userID,
 		Scope:  req.Scope,
 		Search: req.Search,
@@ -130,7 +131,11 @@ func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error
 		Sort:   req.Sort,
 		Limit:  req.PageSize,
 		Offset: (req.Page - 1) * req.PageSize,
-	})
+	}
+	if err := s.filterSkillDirectory(userID, req.Directory, &filter); err != nil {
+		return nil, err
+	}
+	rows, total, err := s.repo.Skills(filter)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +213,9 @@ func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest
 	skill, err := s.ownedSkill(userID, id)
 	if err != nil {
 		return nil, err
+	}
+	if skill.SourceType == skillSourceTypeManager {
+		return nil, kernel.BadAuthRequest("请在 Skills Manager 中编辑，再同步到 BeefTV")
 	}
 	requireInstruction := skill.SourceType == "markdown" || skill.SourceType == "builtin" || skill.SourceType == ""
 	normalized, mediaJSON, err := normalizeSkillMutationRequest(req, requireInstruction)

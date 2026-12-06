@@ -215,7 +215,7 @@ func BuildGenerationOrderTargetViews(domain Domain, targets []GenerationTarget) 
 	return views
 }
 
-const generationSubmitParams = `{"type":"object","properties":{"canvasId":{"type":"string"},"proposalId":{"type":"string"},"orderId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["image","video","audio","mixed"]},"expectedRevision":{"type":"integer","minimum":1},"expectedModelConfigRevision":{"type":"integer","minimum":0}},"required":["canvasId","nodeIds"]}`
+const generationSubmitParams = `{"type":"object","properties":{"canvasId":{"type":"string"},"proposalId":{"type":"string"},"orderId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["text","image","video","audio","mixed"]},"expectedRevision":{"type":"integer","minimum":1},"expectedModelConfigRevision":{"type":"integer","minimum":0}},"required":["canvasId","nodeIds"]}`
 
 // generationAdmissionMode 区分两种付费受理。参数、校验和审批流程相同，
 // 只有节点旧结果的释放规则不同（见 generation_resubmit.go）。
@@ -598,10 +598,13 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 		seen[id] = true
 		n := nodes[id]
 		kind := nodeGenerationKind(n)
-		if n == nil || (kind != "image" && kind != "video" && kind != "audio") {
-			return nil, InvalidArg("invalid_generation_node", "请使用当前画布的图片、视频或音频节点")
+		if n == nil || !supportedGenerationKind(kind) {
+			return nil, InvalidArg("invalid_generation_node", "请使用当前画布的文本或媒体节点")
 		}
 		meta := dependencyMetadata(n)
+		if kind == "text" && nodeSelectedModel(n) == "" {
+			return nil, PreconditionFailed("generation_model_not_configured", "请先在当前文字节点选择模型", nil)
+		}
 		choice, err := domain.ResolveAssistantGenerationModel(kind, nodeSelectedModel(n))
 		if err != nil {
 			return nil, AsError(err)
@@ -609,17 +612,29 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 		if choice.ModelKey == "" || choice.KindMismatch {
 			return nil, PreconditionFailed("generation_model_unavailable", "素材模型暂不可用，请重新选择", nil)
 		}
-		prompt := dependencyString(meta, "composerContent")
-		if prompt == "" {
+		prompt, hasComposer := meta["composerContent"].(string)
+		if !hasComposer || (kind != "text" && prompt == "") {
 			prompt = dependencyString(meta, "prompt")
 		}
 		if strings.TrimSpace(prompt) == "" {
 			return nil, InvalidArg("missing_prompt", "制作素材缺少提示词或旁白文本")
 		}
+		if kind == "text" {
+			prompt, err = textGenerationPrompt(graph, id, prompt)
+			if err != nil {
+				return nil, err
+			}
+		}
 		parameters := map[string]string{}
-		for _, key := range []string{"size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+		for _, key := range []string{"textCount", "size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
 			if v, ok := meta[key]; ok && v != nil {
 				parameters[key] = fmt.Sprint(v)
+			}
+		}
+		if kind == "text" {
+			delete(parameters, "count")
+			if count := parameters["textCount"]; count != "" && count != "1" {
+				return nil, InvalidArg("production_text_count", "流程文字步骤每个节点生成 1 份，请将文字份数设为 1")
 			}
 		}
 		if kind == "image" {

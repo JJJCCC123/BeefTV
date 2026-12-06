@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, CopyPlus, Focus, FolderKanban, Gauge, History, Home, LayoutGrid, MoreHorizontal, Pencil, Plus, Redo2, Save, Search, Sparkles, Trash2, Undo2, Upload, Workflow, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronUp, Clapperboard, CloudUpload, Columns2, CopyPlus, Focus, FolderKanban, Gauge, History, Home, LayoutGrid, MoreHorizontal, Pencil, Plus, Redo2, Save, Search, Sparkles, Trash2, Undo2, Upload, Workflow, X } from "lucide-react";
 import { App, Button, Dropdown, Tooltip } from "antd";
 
 import { BrandLogoFrame } from "@/components/brand/brand-logo";
@@ -217,6 +217,9 @@ export function CanvasTopBar({
             <div className="canvas-topbar pointer-events-none absolute inset-x-0 top-0 z-[var(--z-toolbar)] flex h-[var(--canvas-topbar-h)] items-center justify-between px-2 sm:px-2">
                 <div className="pointer-events-none flex items-center gap-2">
                 <div className="canvas-topbar-cluster canvas-topbar-project-cluster pointer-events-auto flex min-w-0 items-center gap-2" style={dockStyle}>
+                    <Link to="/p/local-codex-chat" className="canvas-topbar-return-global canvas-topbar-action inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] leading-5 focus-visible:outline-2 focus-visible:outline-offset-2" style={{ color: theme.node.text }}>
+                        <ArrowLeft className="size-4" aria-hidden="true" />返回全局
+                    </Link>
                     <Dropdown
                             trigger={["click"]}
                             placement="bottomLeft"
@@ -224,6 +227,7 @@ export function CanvasTopBar({
                             overlayClassName="canvas-project-primary-menu"
                             menu={{
                                 items: [
+                                    { key: "global-chat", label: <Link to="/p/local-codex-chat">返回全局</Link> },
                                     { key: "home", label: <Link to="/">回到主页</Link> },
                                     { key: "projects", label: <Link to="/canvas">全部项目</Link> },
                                     { type: "divider" },
@@ -407,17 +411,17 @@ export function CanvasTopBar({
                 <div className="canvas-topbar-cluster canvas-topbar-local-cluster pointer-events-auto hidden items-center gap-1 lg:flex" style={dockStyle}>
                     {onOpenWorkflows ? <Button type="text" className="canvas-topbar-action canvas-topbar-workflow-button !h-9 !rounded-xl !px-2.5" style={{ color: theme.node.text, background: workflowsOpen ? theme.toolbar.activeBg : undefined }} aria-pressed={workflowsOpen} icon={<Workflow className="size-4" />} onClick={onOpenWorkflows}>工作流</Button> : null}
                     {onToggleAssistant ? (
-                        <CanvasTopBarTooltip label="Agent（Ctrl/Cmd + J）">
+                        <CanvasTopBarTooltip label="Codex 对话（Ctrl/Cmd + J）">
                             <Button
                                 type="text"
                                 className="canvas-topbar-action canvas-topbar-agent-button !h-9 !rounded-xl !px-2.5 !font-medium"
                                 style={{ color: theme.node.text, background: assistantOpen ? theme.toolbar.activeBg : undefined }}
                                 icon={<Sparkles className="size-4" />}
                                 onClick={onToggleAssistant}
-                                aria-label="Agent"
+                                aria-label="Codex 对话"
                                 aria-pressed={assistantOpen}
                             >
-                                Agent
+                                Codex 对话
                             </Button>
                         </CanvasTopBarTooltip>
                     ) : null}

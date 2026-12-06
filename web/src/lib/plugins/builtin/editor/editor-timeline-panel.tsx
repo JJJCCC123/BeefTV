@@ -3,7 +3,7 @@
 // 手势数学与渲染同源（同一 pxPerMs），保证拖拽所见即所得。
 // 撤销、重做和保存由编辑器宿主统一处理，本面板只负责时间线交互和可视状态。
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Eye, EyeOff, Film, Magnet, Maximize, MousePointer2, Music2, Plus, Scissors, Slice, Subtitles, Trash2, Volume2, VolumeX, X, ZoomIn, ZoomOut } from "lucide-react";
 
 import { useEditorStoreContext } from "@/components/editor/editor-context";
@@ -18,12 +18,10 @@ import {
 } from "@/lib/timeline/timeline-view";
 import { getAudioTracks, getSubtitleTracks, getVisualTracks } from "@/lib/timeline/timeline-tracks";
 import { TRACK_KIND_BASE_LABELS } from "@/lib/timeline/editor-commands";
-import { computeSnap } from "@/lib/timeline/timeline-snap";
+import { ClipItem, TIMELINE_SNAP_MS as SNAP_MS } from "./editor-timeline-clip";
 import type { TimelineClip, TimelineProject, TimelineTrack, TimelineTrackKind } from "@/types/timeline";
 
 const MIN_VISUAL_END_MS = 1_000;
-const SNAP_MS = 10;
-const TRIM_HANDLE_PX = 8;
 // 轨道标签列宽度（w-48）：轨道徽标 + 轨道名 + 可见/静音/移除按钮。
 // 时间线内容宽度必须补上该列，否则片段区 flex-1 只到
 // trackWidth - 192，末端片段被 overflow-hidden 裁掉且无法滚动到达。
@@ -39,28 +37,30 @@ const trackRemoveBlockedReason = (kind: TimelineTrack["kind"]) => `${TRACK_KIND_
 const TOOL_FG_IDLE = "text-[var(--director-dock-fg)] hover:bg-[var(--director-control-hover)]";
 const TOOL_FG_ACTIVE = "bg-[var(--director-dock-active-surface)] text-[var(--director-dock-fg-strong)]";
 
-type GestureMode = "move" | "trim-start" | "trim-end" | null;
-
-// 工具模式只影响指针手势解释；时间线数据修改仍必须通过命令分发。
 type TimelineTool = "select" | "razor";
 
-type GestureState = {
-    mode: Exclude<GestureMode, null>;
-    pointerId: number;
-    startClientX: number;
-    originStartMs: number;
-    originDurationMs: number;
-    originSourceStartMs: number;
-};
 
 
-export function EditorTimelinePanel() {
+export function EditorTimelinePanel({ toolbarLeading, toolbarActions, renderClipThumbnail, initialFit = false,
+    showEmptyTracks = false, labelWidth = LABEL_COLUMN_PX, trackOrder, trackLabels, renderAfterTrack, emptyTrackContent }: {
+    toolbarLeading?: ReactNode; toolbarActions?: ReactNode; renderClipThumbnail?: (clip: TimelineClip) => ReactNode; initialFit?: boolean;
+    showEmptyTracks?: boolean; labelWidth?: number; trackOrder?: TimelineTrackKind[];
+    trackLabels?: Partial<Record<TimelineTrackKind, string>>;
+    renderAfterTrack?: (track: TimelineTrack, layout: { pxPerMs: number; labelWidth: number }) => ReactNode;
+    emptyTrackContent?: (track: TimelineTrack) => ReactNode;
+} = {}) {
     const { project, dispatch, previewGesture, commitGesture, cancelGesture, selectedClipId, selectClip, transportMs, setTransportMs } =
         useEditorStoreContext();
 
     const containerRef = useRef<HTMLDivElement>(null);
     const [viewportWidth, setViewportWidth] = useState(0);
     const [zoomLevel, setZoomLevel] = useState(1);
+    const fitApplied = useRef(false);
+    useEffect(() => {
+        if (!initialFit || fitApplied.current || !project?.clips.length || viewportWidth <= labelWidth) return;
+        fitApplied.current = true;
+        setZoomLevel(getFitTimelineZoom(getTimelineVisualEndMs(project.clips), viewportWidth - labelWidth - 16));
+    }, [initialFit, project, viewportWidth, labelWidth]);
     const [activeTool, setActiveTool] = useState<TimelineTool>("select");
     // 播放头与监视器共享同一 transport（store）：拖动标尺即时驱动监视器 seek，播放时监视器回写推进。
     const playheadMs = transportMs;
@@ -93,14 +93,16 @@ export function EditorTimelinePanel() {
     // 像素/毫秒由缩放级别独立决定（不随时长漂移）：拖动片段时轨道随内容等比扩展，
     // 手势映射与渲染同源，末片段向右拖不再被旧实现（trackWidth 随时长阶梯跳变）钉住。
     const pxPerMs = getTimelinePxPerMs(zoomLevel);
-    const trackWidth = Math.max(viewportWidth, Math.ceil(visualEndMs * pxPerMs));
+    const trackWidth = Math.max(viewportWidth - labelWidth, Math.ceil(visualEndMs * pxPerMs));
     // 内容宽度 = 逻辑轨道宽度 + 标签列；标签列 sticky 固定后，滚动到最右端时
     // 末端片段仍完整可见（flex-1 片段区 = 内容宽度 - 标签列 ≥ 轨道宽度）。
-    const contentWidth = Math.max(viewportWidth, trackWidth + LABEL_COLUMN_PX);
+    const contentWidth = Math.max(viewportWidth, trackWidth + labelWidth);
 
     const visualTracks = getVisualTracks(project.tracks);
     const audioTracks = getAudioTracks(project.tracks);
     const subtitleTracks = getSubtitleTracks(project.tracks);
+    const displayTracks = [...visualTracks, ...audioTracks, ...subtitleTracks];
+    if (trackOrder) displayTracks.sort((a, b) => trackOrder.indexOf(a.kind) - trackOrder.indexOf(b.kind));
     const clipAtPlayhead =
         project.clips.find(
             (clip) =>
@@ -123,7 +125,7 @@ export function EditorTimelinePanel() {
         setTransportMs(Math.max(0, Math.min(visualEndMs, Math.round(ms))));
     };
     const handleFitWidth = () => {
-        const availViewport = Math.max(320, viewportWidth - LABEL_COLUMN_PX);
+        const availViewport = Math.max(320, viewportWidth - labelWidth);
         setZoomLevel(getFitTimelineZoom(visualEndMs, availViewport));
     };
     const handleAddTrack = (kind: TimelineTrackKind) => {
@@ -149,7 +151,8 @@ export function EditorTimelinePanel() {
     return (
         <div className="relative flex h-full min-h-0 flex-col bg-[var(--director-sequencer-surface)]">
             {/* 工具条：左侧编辑工具，右侧缩放/时码（撤销/重做在宿主顶栏） */}
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3">
+            <div className="editor-timeline-toolbar flex h-10 shrink-0 items-center gap-2 border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-3">
+                {toolbarLeading}
                 {/* 工具模式：选择 / 剃刀 */}
                 <div className="flex items-center gap-0.5 rounded-md bg-[var(--director-control-hover)] p-0.5">
                     <button
@@ -258,6 +261,7 @@ export function EditorTimelinePanel() {
                         </>
                     )}
                 </div>
+                {toolbarActions}
                 <div className="flex-1" />
                 {/* 播放头时码 */}
                 <span className="w-16 text-right text-xs tabular-nums text-[var(--director-dock-fg)]">{formatTimelineTime(playheadMs)}</span>
@@ -296,7 +300,7 @@ export function EditorTimelinePanel() {
 
             {/* 时间线主体 */}
             <div ref={containerRef} className="director-scroll min-h-0 flex-1 overflow-auto bg-[var(--director-sequencer-surface)]" data-canvas-no-zoom>
-                {project.clips.length === 0 ? (
+                {project.clips.length === 0 && !showEmptyTracks ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 text-[var(--director-dock-fg)]">
                         <Scissors className="size-8" />
                         <p className="text-sm">从素材库加入素材后即可开始剪辑</p>
@@ -304,24 +308,22 @@ export function EditorTimelinePanel() {
                 ) : (
                     <div className="relative min-w-full" style={{ width: contentWidth }}>
                         <TimelineRuler
+                            labelWidth={labelWidth}
                             pxPerMs={pxPerMs}
                             endMs={visualEndMs}
                             playheadMs={playheadMs}
                             snapEnabled={snapEnabled}
                             onScrub={handleScrub}
                         />
-                        {[
-                            { label: "视觉轨道", tracks: visualTracks },
-                            { label: "音频轨道", tracks: audioTracks },
-                            { label: "字幕轨道", tracks: subtitleTracks },
-                        ]
-                            .filter((group) => group.tracks.length > 0)
-                            .map((group) => (
-                                <div key={group.label}>
-                                    {group.tracks.map((track) => (
+                        {displayTracks.map((track) => (
+                                <div key={track.id}>
                                         <TrackRow
                                             key={track.id}
                                             track={track}
+                                            label={trackLabels?.[track.kind]}
+                                            labelWidth={labelWidth}
+                                            emptyContent={emptyTrackContent?.(track)}
+                                            renderClipThumbnail={renderClipThumbnail}
                                             project={project}
                                             pxPerMs={pxPerMs}
                                             onGesture={previewGesture}
@@ -341,17 +343,17 @@ export function EditorTimelinePanel() {
                                                 dispatch({ op: "splitClip", payload: { id: clipId, splitAtMs } })
                                             }
                                         />
-                                    ))}
+                                    {renderAfterTrack?.(track, { pxPerMs, labelWidth })}
                                 </div>
                             ))}
 
                         {/* 播放头：贯穿标尺与全部轨道，与标尺拖动同源（视觉/音频/字幕均覆盖） */}
                         <div
                             aria-hidden
-                            className="pointer-events-none absolute inset-y-0 z-[14] w-px bg-[var(--director-danger)]"
-                            style={{ left: LABEL_COLUMN_PX + playheadMs * pxPerMs }}
+                            className="editor-timeline-playhead pointer-events-none absolute inset-y-0 z-[14] w-px bg-[var(--director-danger)]"
+                            style={{ left: labelWidth + playheadMs * pxPerMs }}
                         >
-                            <div className="absolute -left-[5px] top-0 size-2.5 rotate-45 rounded-[2px] bg-[var(--director-danger)]" />
+                            <div className="editor-timeline-playhead-marker absolute -left-[5px] top-0 size-2.5 rotate-45 rounded-[2px] bg-[var(--director-danger)]" />
                         </div>
                     </div>
                 )}
@@ -373,12 +375,14 @@ export function EditorTimelinePanel() {
 }
 
 function TimelineRuler({
+    labelWidth,
     pxPerMs,
     endMs,
     playheadMs,
     snapEnabled,
     onScrub,
 }: {
+    labelWidth: number;
     pxPerMs: number;
     endMs: number;
     playheadMs: number;
@@ -399,7 +403,7 @@ function TimelineRuler({
     return (
         <div className="sticky top-0 z-10 flex h-6 shrink-0 w-full items-end border-b border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)]">
             {/* 左侧空白列与轨道标签列同宽，保证 0ms 刻度和片段绘制区域使用同一坐标原点。 */}
-            <div className="sticky left-0 z-10 w-48 shrink-0 self-stretch border-r border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)]">
+            <div style={{ width: labelWidth }} className="editor-track-label sticky left-0 z-10 shrink-0 self-stretch border-r border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)]">
                 {/* 当前播放头时码，跟随拖动实时刷新 */}
                 <span className="absolute bottom-1 right-2 text-[10px] tabular-nums text-[var(--director-danger)]">{formatTimelineTime(playheadMs)}</span>
             </div>
@@ -431,7 +435,7 @@ function TimelineRuler({
                 {ticks.map((t) => (
                     <div key={t} className="absolute bottom-0" style={{ left: t * pxPerMs - 1 }}>
                         <div className="h-2 w-px bg-[var(--director-sequencer-muted)]" />
-                        <span className="absolute bottom-2.5 left-1 whitespace-nowrap text-[10px] tabular-nums text-[var(--director-dock-fg)]">{formatTimelineTime(t)}</span>
+                        <span className="editor-timeline-ruler-label absolute bottom-2.5 left-1 whitespace-nowrap text-[10px] tabular-nums text-[var(--director-dock-fg)]">{formatTimelineTime(t)}</span>
                     </div>
                 ))}
             </div>
@@ -440,6 +444,8 @@ function TimelineRuler({
 }
 
 function TrackRow({
+    labelWidth, label, emptyContent,
+    renderClipThumbnail,
     track,
     project,
     pxPerMs,
@@ -457,6 +463,8 @@ function TrackRow({
     onRemoveBlocked,
     onToggleTrackFlag,
 }: {
+    labelWidth: number; label?: string; emptyContent?: ReactNode;
+    renderClipThumbnail?: (clip: TimelineClip) => ReactNode;
     track: TimelineTrack;
     project: TimelineProject;
     pxPerMs: number;
@@ -476,8 +484,8 @@ function TrackRow({
 }) {
     const clips = project.clips.filter((c) => c.trackId === track.id);
     return (
-        <div className="group flex h-16 border-b border-[var(--director-sequencer-border)]">
-            <div className="sticky left-0 z-10 flex w-48 shrink-0 items-center gap-1 border-r border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2">
+        <div data-editor-track={track.kind} className="group flex h-16 border-b border-[var(--director-sequencer-border)]">
+            <div style={{ width: labelWidth }} className="editor-track-label sticky left-0 z-10 flex shrink-0 items-center gap-1 border-r border-[var(--director-sequencer-border)] bg-[var(--director-sequencer-surface-raised)] px-2">
                 <TrackBadge kind={track.kind} />
                 <div className="min-w-0 flex-1">
                     <div
@@ -487,9 +495,9 @@ function TrackRow({
                                 : "text-[var(--director-dock-fg-strong)]"
                         }`}
                     >
-                        {track.label}
+                        {label || track.label}
                     </div>
-                    <div className="text-[10px] text-[var(--director-dock-fg)]">{clips.length} 个片段</div>
+                    <div className="editor-timeline-track-count text-[10px] text-[var(--director-dock-fg)]">{clips.length} 个片段</div>
                 </div>
                 <button
                     type="button"
@@ -542,10 +550,12 @@ function TrackRow({
                     if (e.target === e.currentTarget) onSelectClip(null);
                 }}
             >
+                {!clips.length ? emptyContent : null}
                 {clips.map((clip) => (
                     <ClipItem
                         key={clip.id}
                         clip={clip}
+                        renderClipThumbnail={renderClipThumbnail}
                         pxPerMs={pxPerMs}
                         onGesture={onGesture}
                         onCommit={onCommit}
@@ -578,212 +588,3 @@ function TrackBadge({ kind }: { kind: TimelineTrack["kind"] }) {
     );
 }
 
-function ClipItem({
-    clip,
-    pxPerMs,
-    onGesture,
-    onCommit,
-    onCancel,
-    selected,
-    onSelectClip,
-    razorActive,
-    snapEnabled,
-    playheadMs,
-    clips,
-    onSplitClip,
-}: {
-    clip: TimelineClip;
-    pxPerMs: number;
-    onGesture: (cmd: { op: string; payload: unknown }) => void;
-    onCommit: () => void;
-    onCancel: () => void;
-    selected: boolean;
-    onSelectClip: (id: string | null) => void;
-    razorActive: boolean;
-    snapEnabled: boolean;
-    playheadMs: number;
-    clips: TimelineClip[];
-    onSplitClip: (clipId: string, splitAtMs: number) => void;
-}) {
-    const gestureRef = useRef<GestureState | null>(null);
-
-    const beginGesture = (e: React.PointerEvent, mode: Exclude<GestureMode, null>) => {
-        if (gestureRef.current) return;
-        onSelectClip(clip.id);
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        gestureRef.current = {
-            mode,
-            pointerId: e.pointerId,
-            startClientX: e.clientX,
-            originStartMs: clip.startMs,
-            originDurationMs: clip.durationMs,
-            originSourceStartMs: clip.sourceStartMs ?? 0,
-        };
-    };
-
-    const onPointerMove = (e: React.PointerEvent) => {
-        const g = gestureRef.current;
-        if (!g || e.pointerId !== g.pointerId) return;
-        const deltaMs = (e.clientX - g.startClientX) / pxPerMs;
-
-        if (g.mode === "move") {
-            const candidateMs = Math.max(0, g.originStartMs + deltaMs);
-            // 移动吸附：候选左边缘吸附到其他片段边缘/播放头；右边缘吸附则通过“目标边缘-自身时长”换算回起始点，取偏移更小者
-            const leftSnap = computeSnap({
-                candidateMs,
-                playheadMs,
-                clips,
-                excludeClipId: clip.id,
-                pxPerMs,
-                thresholdPx: 8,
-                enabled: snapEnabled,
-            });
-            const rightSnap = computeSnap({
-                candidateMs: candidateMs + clip.durationMs,
-                playheadMs,
-                clips,
-                excludeClipId: clip.id,
-                pxPerMs,
-                thresholdPx: 8,
-                enabled: snapEnabled,
-            });
-            // computeSnap 未命中时返回 { snappedMs: candidateMs, targets: [] }：
-            // 只有 targets 非空才算“命中”。若某侧未命中而其距离为 0（候选值不变），
-            // 直接与另一侧命中距离比较会把真正命中的一侧丢弃（0 永远最小）。
-            const leftHit = leftSnap.targets.length > 0;
-            const rightHit = rightSnap.targets.length > 0;
-            let snappedMs = candidateMs;
-            if (leftHit && rightHit) {
-                const rightAltStartMs = rightSnap.snappedMs - clip.durationMs;
-                snappedMs =
-                    Math.abs(rightAltStartMs - candidateMs) < Math.abs(leftSnap.snappedMs - candidateMs)
-                        ? Math.max(0, rightAltStartMs)
-                        : leftSnap.snappedMs;
-            } else if (leftHit) {
-                snappedMs = leftSnap.snappedMs;
-            } else if (rightHit) {
-                snappedMs = Math.max(0, rightSnap.snappedMs - clip.durationMs);
-            }
-            onGesture({ op: "moveClip", payload: { id: clip.id, startMs: snappedMs } });
-        } else if (g.mode === "trim-end") {
-            const sourceDuration = clip.sourceDurationMs ?? 0;
-            const newRightEdge = g.originStartMs + g.originDurationMs + deltaMs;
-            const { snappedMs } = computeSnap({
-                candidateMs: newRightEdge,
-                playheadMs,
-                clips,
-                excludeClipId: clip.id,
-                pxPerMs,
-                thresholdPx: 8,
-                enabled: snapEnabled,
-            });
-            let newDurationMs = Math.max(SNAP_MS, snappedMs - g.originStartMs);
-            if (sourceDuration > 0) newDurationMs = Math.min(newDurationMs, sourceDuration - g.originSourceStartMs);
-            onGesture({ op: "trimClip", payload: { id: clip.id, durationMs: newDurationMs } });
-        } else {
-            // trim-start：右端保持不动，起始点前移，源起点同步前移
-            const sourceDuration = clip.sourceDurationMs ?? 0;
-            const rightEdge = g.originStartMs + g.originDurationMs;
-            const candidateMs = Math.max(0, Math.min(g.originStartMs + deltaMs, rightEdge - SNAP_MS));
-            const { snappedMs } = computeSnap({
-                candidateMs,
-                playheadMs,
-                clips,
-                excludeClipId: clip.id,
-                pxPerMs,
-                thresholdPx: 8,
-                enabled: snapEnabled,
-            });
-            const newStartMs = Math.max(0, Math.min(snappedMs, rightEdge - SNAP_MS));
-            let newSourceStartMs = g.originSourceStartMs + (newStartMs - g.originStartMs);
-            if (sourceDuration > 0) newSourceStartMs = Math.min(newSourceStartMs, sourceDuration - SNAP_MS);
-            onGesture({
-                op: "trimClip",
-                payload: { id: clip.id, startMs: newStartMs, durationMs: rightEdge - newStartMs, sourceStartMs: Math.max(0, newSourceStartMs) },
-            });
-        }
-    };
-
-    const endGesture = (e: React.PointerEvent) => {
-        const g = gestureRef.current;
-        if (!g || e.pointerId !== g.pointerId) return;
-        gestureRef.current = null;
-        try {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-        } catch {
-            // pointer capture 可能已被隐式释放
-        }
-        onCommit();
-    };
-
-    const isSubtitle = clip.kind === "subtitle";
-    const isAudio = clip.kind === "audio";
-    const left = clip.startMs * pxPerMs;
-    const width = clip.durationMs * pxPerMs;
-    const label = clip.text || clip.nodeId || clip.id;
-    const playheadInside = playheadMs >= clip.startMs && playheadMs <= clip.startMs + clip.durationMs;
-
-    const razorSplitAt = (e: React.PointerEvent) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const atMs = clip.startMs + (e.clientX - rect.left) / pxPerMs;
-        const splitMs = Math.round(atMs);
-        if (splitMs - clip.startMs < MIN_SPLIT_MS || clip.startMs + clip.durationMs - splitMs < MIN_SPLIT_MS) return;
-        onSplitClip(clip.id, splitMs);
-    };
-
-    return (
-        <div
-            className={`group absolute top-1.5 bottom-1.5 select-none rounded-md border text-xs shadow-sm ${
-                selected
-                    ? "border-[var(--director-accent)] ring-1 ring-[var(--director-accent)]/60 bg-[var(--director-accent)]/25 text-[var(--director-dock-fg-strong)]"
-                    : isSubtitle
-                      ? "border-[var(--director-warning)]/40 bg-[var(--director-warning)]/15 text-[var(--director-warning)]"
-                      : isAudio
-                        ? "border-[var(--director-success)]/40 bg-[var(--director-success)]/15 text-[var(--director-success)]"
-                        : "border-[var(--director-sequencer-border)] bg-[var(--director-dock-active-surface)] text-[var(--director-dock-fg-strong)]"
-            }`}
-            style={{ left, width, touchAction: "none" }}
-            title={`${label} · ${formatTimelineTime(clip.startMs)} +${formatTimelineTime(clip.durationMs)}`}
-            onPointerDown={(e) => {
-                // 剃刀模式（字幕除外）：单击即在光标处分割；否则开始移动手势
-                if (razorActive && !isSubtitle) {
-                    razorSplitAt(e);
-                    return;
-                }
-                beginGesture(e, "move");
-            }}
-            onPointerMove={onPointerMove}
-            onPointerUp={endGesture}
-            onPointerCancel={endGesture}
-        >
-            <div
-                className="absolute inset-y-0 left-0 cursor-ew-resize rounded-l-md"
-                style={{ width: TRIM_HANDLE_PX }}
-                onPointerDown={(e) => {
-                    e.stopPropagation();
-                    beginGesture(e, "trim-start");
-                }}
-            />
-            <div className="pointer-events-none flex h-full items-center gap-1 px-2">
-                <span className="truncate">{label}</span>
-            </div>
-            {/* 播放头经过片段时的对齐标线（razor/对齐视觉辅助） */}
-            {playheadInside && (
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-y-0 w-px bg-[var(--director-danger)]/60"
-                    style={{ left: (playheadMs - clip.startMs) * pxPerMs }}
-                />
-            )}
-            <div
-                className="absolute inset-y-0 right-0 cursor-ew-resize rounded-r-md"
-                style={{ width: TRIM_HANDLE_PX }}
-                onPointerDown={(e) => {
-                    e.stopPropagation();
-                    beginGesture(e, "trim-end");
-                }}
-            />
-        </div>
-    );
-}

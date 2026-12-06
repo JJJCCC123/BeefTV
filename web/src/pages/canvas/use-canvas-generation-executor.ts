@@ -1,4 +1,5 @@
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
+import { executeBoundCanvasNode, hasCanvasNodeExecutor } from "@/lib/plugins/node-executor";
 import { createClientId } from "@/lib/client-id";
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
@@ -164,7 +165,7 @@ export function useCanvasGenerationExecutor({
                         if (controller.signal.aborted || isGenerationCanceled(error)) return;
                         const errText = generationErrorMessage(error);
                         diagnostic(error instanceof Error && error.name === "CanvasPreparationTimeoutError" ? "generation_preflight_timeout" : "generation_preflight_failed", "error", errText);
-                        if (["validation", "references", "skills", "parameters"].includes(stage)) {
+                        if (["validation", "references", "skills", "parameters", "plugin"].includes(stage)) {
                             setPreflightNotice(errText);
                         }
                         message.error(errText);
@@ -178,6 +179,15 @@ export function useCanvasGenerationExecutor({
                         let inputAssets = frozen.assets;
                         const inputSkills = frozen.skills;
                         const sourceNode = inputNodes.find((node) => node.id === nodeId);
+                        if (sourceNode && hasCanvasNodeExecutor(sourceNode)) {
+                            stage = "plugin";
+                            preparing = true;
+                            startGenerationRequest(nodeId, nodeId, nodeId, controller);
+                            setRunningNodeId(nodeId);
+                            await executeBoundCanvasNode({ canvasId: projectId, node: sourceNode, mode, prompt,
+                                model: sourceNode.metadata?.model, nodes: inputNodes, connections: inputConnections, signal: controller.signal });
+                            return;
+                        }
                         const rememberVideoReferenceMode = options?.rememberVideoDefaults && sourceNode?.type === CanvasNodeType.Video;
                         const preferredReferenceMode = rememberVideoReferenceMode
                             ? useCreationPreferencesStore.getState().preferences.videoReferenceMode ?? "all"

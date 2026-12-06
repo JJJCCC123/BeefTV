@@ -109,6 +109,7 @@ func WithoutCallAccounting(ctx context.Context) context.Context {
 		return ctx
 	}
 	runtime.Limits = nil
+	runtime.Submissions = nil
 	runtime.Receipts = nil
 	runtime.Call = CallMeta{UserID: runtime.Call.UserID, TaskID: runtime.Call.TaskID}
 	return WithRuntime(ctx, runtime)

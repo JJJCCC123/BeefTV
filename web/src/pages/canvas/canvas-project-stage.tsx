@@ -251,7 +251,7 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
     } = actions;
 
     return (
-        <>
+        <CanvasNodeActionContext.Provider value={canvasNodeActions}>
             <div className="relative flex min-h-0 min-w-0 flex-1">
                 <div className="relative min-w-0 flex-1 overflow-hidden">
                     <InfiniteCanvas
@@ -308,7 +308,6 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                         onFileDragLeave={uploads.handleFileDragLeave}
                         onFileDragOver={uploads.handleFileDragOver}
                     >
-                        <CanvasNodeActionContext.Provider value={canvasNodeActions}>
                             <CanvasNodeGraphContext.Provider value={nodeGraphContext}>
                                 <CanvasProjectWorldLayers
                                     containerRef={containerRef}
@@ -393,7 +392,6 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                                     onConfirmVideoCrop={cropVideoNode}
                                 />
                             </CanvasNodeGraphContext.Provider>
-                        </CanvasNodeActionContext.Provider>
                     </InfiniteCanvas>
 
                     <CanvasActiveTaskPanel
@@ -428,6 +426,7 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
 
                     {!readOnly && searchParams.get("fixture") !== "libtv-readonly-dense" && (!focusMode || focusDockRevealed) ? (
                         <CanvasToolbar
+                            pluginContext={{ canvasId: projectId, document: { id: projectId, sourceDirectory: currentProject?.sourceDirectory, nodes, connections: document.connections }, selectedNodeIds: [...selectedNodeIds], selectedNodes: nodes.filter(node => selectedNodeIds.has(node.id)) }}
                             selectedCount={selectedNodeIds.size}
                             libtvChrome={searchParams.get("libtvChrome") === "1"}
                             workspaceMode={workspaceMode}
@@ -548,6 +547,6 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                 onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
                 onExtractAudioNodeFromVideo={readOnly ? undefined : (node) => void mediaTools.extractPureAudioNodeFromVideo(node)}
             />
-        </>
+        </CanvasNodeActionContext.Provider>
     );
 }

@@ -83,6 +83,7 @@ export type ListSkillsInput = {
     sort?: SkillSort;
     search?: string;
     tag?: string;
+    directory?: string;
 };
 
 export type SkillMutationInput = {

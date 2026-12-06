@@ -543,7 +543,12 @@ func registerUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasDa
 				fail(c, http.StatusBadRequest, pageErr)
 				return
 			}
-			result, pageErr := canvasData.UserCanvasProjectsPage(user.ID, page, pageSize, c.Query("projectId"), c.Query("q"), c.Query("sort"))
+			var result canvas.CanvasLibraryPage
+			if c.Query("purpose") == "editing" {
+				result, pageErr = canvasData.UserEditingCanvasProjectsPage(user.ID, page, pageSize, c.Query("q"), c.Query("sort"))
+			} else {
+				result, pageErr = canvasData.UserCanvasProjectsPage(user.ID, page, pageSize, c.Query("projectId"), c.Query("q"), c.Query("sort"))
+			}
 			if pageErr != nil {
 				failService(c, pageErr)
 				return

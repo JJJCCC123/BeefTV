@@ -70,10 +70,11 @@ func imageResultFromReceiptContext(ctx context.Context, receipt *model.ApiCallLo
 	}
 	images := make([]map[string]any, 0, len(body.Data))
 	for _, image := range body.Data {
-		if _, err := outbound.ValidateOutboundURLContext(ctx, image.URL); err != nil {
+		imageURL := generation.ProviderDownloadURL(receipt.UpstreamURL, image.URL)
+		if _, err := outbound.ValidateOutboundURLContext(ctx, imageURL); err != nil {
 			return nil, true, err
 		}
-		images = append(images, map[string]any{"url": image.URL})
+		images = append(images, map[string]any{"url": imageURL})
 	}
 	result, err := json.Marshal(map[string]any{"mode": "image", "images": images})
 	if err != nil {

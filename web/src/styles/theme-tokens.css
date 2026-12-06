@@ -40,6 +40,17 @@
     --palette-status-loading: #2563eb;
     --palette-status-warning: #d97706;
 
+    --palette-channel-blue-700: #1d4ed8;
+    --palette-channel-blue-300: #93c5fd;
+    --palette-channel-green-800: #166534;
+    --palette-channel-green-300: #86efac;
+    --palette-channel-amber-800: #92400e;
+    --palette-channel-amber-300: #fcd34d;
+    --palette-reference-purple-700: #6d28d9;
+    --palette-reference-purple-300: #c4b5fd;
+    --palette-reference-teal-800: #0f6066;
+    --palette-reference-teal-300: #67e8f9;
+
     /* 顶部常驻通知条主题色：按「通知类型」区分底色（类型定义见 lib/announcements/banner-notice）
        两档取值都由白字对比度反推——light 档 ≥ 4.5:1（WCAG AA 正文），dark 档约 8.5:1（压暗避免刺眼）*/
     --palette-banner-notice-500: #5c67e2; /* 公告 · 白字 4.67:1 */

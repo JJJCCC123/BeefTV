@@ -31,6 +31,12 @@ func (s *Service) read() (*model.SystemSetting, Setting, error) {
 func normalizeDocument(value Setting) Setting {
 	value.SchemaVersion = SchemaVersion
 	value.BrandName = strings.TrimSpace(value.BrandName)
+	if value.BrandName == "BeefTV" && strings.EqualFold(strings.TrimSpace(value.BrandSlug), "beeftv") {
+		value.BrandName, value.BrandSlug = DefaultBrandName, DefaultBrandSlug
+		if value.SEOTitle == "BeefTV" {
+			value.SEOTitle = DefaultBrandName
+		}
+	}
 	if value.BrandName == "" {
 		value.BrandName = DefaultBrandName
 	}

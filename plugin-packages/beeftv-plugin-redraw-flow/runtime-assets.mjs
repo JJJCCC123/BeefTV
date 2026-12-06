@@ -1,0 +1,142 @@
+import { assetBranches, workflowBinding, nodeConfiguration, inputsOf } from './model.mjs';
+import { hash } from './shared.mjs';
+import * as defaultAssetRules from './asset-prompts.mjs';
+import { referenceNodes, referencesForRole } from './references.mjs';
+import { syncAssetOutputLinks } from './asset-output-links.mjs';
+import { retryOperation } from './retry.mjs';
+import { assetOutputPosition, repairAssetOutputLayout } from './asset-layout.mjs';
+
+// The Skill owns catalogue readiness and edge rules. Serialize its revisioned
+// commit with the parallel workflow branches; never hand an old result to a new source.
+export function refreshAssetHandoff(runtime, refreshMatchingAssets, executionId) {
+  return runtime.exclusive(async () => {
+    runtime.checkStopped();
+    const doc = await runtime.read(), binding = workflowBinding(doc);
+    if (!binding || binding.controller.metadata.redrawWorkflow.executionId !== executionId) {
+      throw new Error('原片已变化，停止旧资产交接，保留原任务');
+    }
+    return refreshMatchingAssets(runtime.client, runtime.task,
+      { stages: { recognition: { nodeId: binding.controller.id } } }, doc);
+  });
+}
+
+export async function assetExecutor(runtime, stage, doc, binding, intent = {}) {
+  const branch = assetBranches.find(b => b.stages.includes(stage));
+  const assetRules = runtime.assetRules || defaultAssetRules;
+  const executionId = binding.controller.metadata.redrawWorkflow.executionId;
+  const handoff = await runtime.exclusive(async () => {
+    runtime.checkStopped?.();
+    const current = await runtime.read(), latest = workflowBinding(current);
+    if (latest?.controller.id !== binding.controller.id || latest.controller.metadata.redrawWorkflow.executionId !== executionId) {
+      throw new Error('原片已变化，停止旧资产方案，保留原任务');
+    }
+    return prepareAssetNodes(runtime, branch, current, latest, assetRules);
+  });
+  if (stage === branch.stages[1]) return { count: handoff.count, nodeIds: handoff.nodeIds };
+  // Submission spacing and concurrency belong to the existing backend queue,
+  // shared across categories. Waiting for one model never blocks another branch.
+  const retryItem = intent.retryItem || ((_, operation) => retryOperation(operation, { delay: ms => runtime.delay(ms) }));
+  const results = await Promise.allSettled(handoff.nodeIds.map(id => {
+    let confirmedTaskId = intent.request?.stage === stage
+      ? intent.request.value?.retryTasks?.find(item => item.nodeId === id)?.taskId : undefined;
+    return retryItem(id, async () => {
+      runtime.checkStopped?.();
+      await syncImageTemplate(runtime, id, branch.stages[2]);
+      const receipt = await runtime.submitGeneration(id, 'image', { confirmedTaskId });
+      confirmedTaskId = undefined;
+      return runtime.collectGeneration(receipt);
+    });
+  }));
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return { count: handoff.count, nodeIds: handoff.nodeIds };
+}
+
+async function prepareAssetNodes(runtime, branch, doc, binding, assetRules) {
+  const [extractStage, planStage, imageStage] = branch.stages;
+  const extraction = binding.stages[extractStage], plan = binding.stages[planStage], template = binding.stages[imageStage];
+  const { parseAssets, planRules, composeAssets, parseAuthoredPlan } = assetRules;
+  const assets = parseAssets(branch.kind, extraction.metadata?.content);
+  const rules = planRules(plan), executionId = binding.controller.metadata.redrawWorkflow.executionId;
+  if (!executionId) throw new Error('本轮原片尚未完成识别');
+  const basis = hash([extraction.id, extraction.metadata.content, rules]);
+  const previous = plan.metadata?.redrawAssetHandoff;
+  const planned = previous?.executionId !== executionId || previous.inputHash !== basis;
+  const next = structuredClone(doc);
+  if (planned) {
+    const authored = previous?.executionId === executionId ? parseAuthoredPlan(plan.metadata.content, assets) : null;
+    const prompts = authored || composeAssets(branch.kind, assets, rules);
+    const ids = [];
+    const previousIds = new Set(previous?.nodeIds || []);
+    const previousNodes = next.nodes.filter(n => previousIds.has(n.id));
+    if (previousNodes.some(n => n.metadata?.taskId || n.metadata?.storageKey || n.metadata?.status === 'loading')) throw new Error('资产规则已变化，已有生成结果保留，请先处理旧结果后重建方案');
+    next.nodes = next.nodes.filter(n => !previousIds.has(n.id));
+    next.connections = next.connections.filter(e => !previousIds.has(e.fromNodeId) && !previousIds.has(e.toNodeId));
+    for (const [index, item] of prompts.entries()) {
+      const id = 'redraw-image-' + hash([doc.id, executionId, imageStage, index]).slice(0, 24);
+      const asset = assets[index];
+      const refs = branch.kind === 'character' ? referencesForRole(doc, 'characters', item.name, binding, asset.aliases) : [];
+      if (branch.kind === 'character' && asset.subjectType !== 'creature' && referenceNodes(doc, 'characters', binding).length && !refs.length) throw new Error('人物“' + item.name + '”尚未对应固定人物，请将参考节点重命名为角色名，多个别名用逗号分隔');
+      const referenceIds = [...new Set([...inputsOf(doc, template).filter(n => n.type === 'image').map(n => n.id), ...refs.map(r => r.nodeId)])];
+      const metadata = { ...nodeConfiguration(template), content: '', status: 'idle', prompt: item.prompt, composerContent: item.prompt,
+        redrawAssetItem: { controllerNodeId: binding.controller.id, executionId, stage: imageStage, index, name: item.name,
+          aliases: asset.aliases ?? [],
+          ...(asset.subjectType ? {subjectType: asset.subjectType} : {}),
+          prompt: item.prompt },
+        redrawOutput: { controllerNodeId: binding.controller.id, executionId, stage: imageStage },
+        referenceNodeIds: referenceIds,
+      };
+      for (const key of ['taskId','taskOutcome','taskStatus','storageKey','previewContent','redrawTemplate']) delete metadata[key];
+      next.nodes.push({ ...template, id, title: `${branch.label} ${index + 1} · ${item.name}`, metadata,
+        position: assetOutputPosition(binding, imageStage, index) });
+      for (const ref of referenceIds) next.connections.push({ id: 'redraw-face-' + id + '-' + ref, fromNodeId: ref, toNodeId: id });
+      ids.push(id);
+    }
+    const target = next.nodes.find(n => n.id === plan.id);
+    target.metadata.redrawAssetHandoff = { executionId, count: assets.length, nodeIds: ids, inputHash: basis };
+    // The original prefix stays in composerContent. Only the per-item output changes.
+    target.metadata.content = prompts.map((p,i) => `## 图片节点 ${i + 1}：${p.name}\n\n${p.prompt}`).join('\n\n');
+  }
+  const { changed } = syncAssetOutputLinks(next);
+  const arranged = repairAssetOutputLayout(next, workflowBinding(next));
+  if (planned || changed || arranged) await runtime.commitUnlocked(doc, next);
+  return workflowBinding(next).stages[planStage].metadata.redrawAssetHandoff;
+}
+
+export function syncImageTemplate(runtime, id, stage) {
+  return runtime.exclusive(() => syncImageTemplateUnlocked(runtime, id, stage));
+}
+
+async function syncImageTemplateUnlocked(runtime, id, stage) {
+  runtime.checkStopped?.();
+  const doc = await runtime.read(), binding = workflowBinding(doc);
+  const node = doc.nodes.find(n => n.id === id), template = binding.stages[stage];
+  if (!node || !template) throw new Error('资产节点或出图模板已被移除');
+  if (node.metadata?.redrawAssetItem?.controllerNodeId !== binding.controller.id
+    || node.metadata.redrawAssetItem.executionId !== binding.controller.metadata.redrawWorkflow.executionId) {
+    throw new Error('原片已变化，停止旧资产配置，保留原任务');
+  }
+  // Submitted nodes belong to their original task snapshot.
+  if (node.metadata?.taskId || node.metadata?.storageKey || node.metadata?.status === 'loading') return;
+  const config = nodeConfiguration(template);
+  for (const key of ['prompt', 'composerContent', 'referenceNodeIds', 'redrawTemplate', 'assetBindings', 'references']) delete config[key];
+  const metadata = { ...node.metadata, ...config };
+  const original = node.metadata.redrawAssetItem.prompt ?? node.metadata.composerContent ?? '';
+  const previousPrompt = node.metadata.redrawTemplateApplied?.prompt ?? original;
+  const authored = node.metadata.composerContent !== previousPrompt;
+  const prefix = template.metadata.composerContent || template.metadata.prompt || '';
+  const prompt = authored ? node.metadata.composerContent : [prefix, original].filter(Boolean).join('\n\n');
+  metadata.composerContent = prompt; metadata.prompt = prompt;
+  metadata.redrawTemplateApplied = { prompt };
+  const managed = doc.connections.filter(e => e.toNodeId === id && e.id?.startsWith('redraw-face-'));
+  const oldRefs = new Set(managed.map(e => e.fromNodeId));
+  const item = node.metadata.redrawAssetItem;
+  const refs = stage === 'characterImages' ? referencesForRole(doc, 'characters', item.name, binding, item.aliases) : [];
+  if (stage === 'characterImages' && item.subjectType !== 'creature' && referenceNodes(doc, 'characters', binding).length && !refs.length) throw new Error('人物“' + item.name + '”尚未对应固定人物，请核对参考节点名');
+  const referenceIds = [...new Set([...inputsOf(doc, template).filter(n => n.type === 'image').map(n => n.id), ...refs.map(r => r.nodeId)])];
+  metadata.referenceNodeIds = [...new Set([...(node.metadata.referenceNodeIds || []).filter(ref => !oldRefs.has(ref)), ...referenceIds])];
+  const connections = [...doc.connections.filter(e => !managed.includes(e)), ...referenceIds.map(ref => ({ id: 'redraw-face-' + id + '-' + ref, fromNodeId: ref, toNodeId: id }))];
+  if (JSON.stringify(metadata) !== JSON.stringify(node.metadata) || JSON.stringify(connections) !== JSON.stringify(doc.connections)) {
+    await runtime.commitUnlocked(doc, { ...doc, nodes: doc.nodes.map(n => n.id === id ? { ...n, metadata } : n), connections });
+  }
+}

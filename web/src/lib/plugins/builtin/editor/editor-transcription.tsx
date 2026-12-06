@@ -1,4 +1,4 @@
-// 转写由后端 whisper.cpp 任务执行；前端只提交资源 ID、观察任务状态，
+// 转写由后端本地字幕任务执行；前端只提交资源 ID、观察任务状态，
 // 并将成功结果转换为 SrtEntry[]，通过 rebuildSubtitleClips 原子替换字幕轨道快照。
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -203,7 +203,7 @@ export function EditorTranscription() {
                             </p>
                         )}
                         <p className="mt-2 text-[11px] leading-relaxed text-[var(--director-dock-fg)]/45">
-                            由本地 whisper.cpp 识别，音视频不出本机；识别结果写入字幕轨道，可再编辑。
+                            使用本地字幕组件识别，结果写入字幕轨道，可继续编辑。
                         </p>
                     </>
                 )}

@@ -146,9 +146,9 @@
     max-width: 38ch;
     margin: 0;
     color: var(--user-ink) !important;
-    font-size: 20px !important;
-    font-weight: 680 !important;
-    letter-spacing: -.025em;
+    font-size: var(--page-header-font-size, 20px) !important;
+    font-weight: var(--page-header-font-weight, 680) !important;
+    letter-spacing: var(--page-header-letter-spacing, -.025em);
     line-height: 1.25 !important;
 }
 
@@ -295,6 +295,22 @@
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-group { gap: 6px; }
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link { width: 54px !important; padding: 4px 0 !important; }
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-main { width: 100%; align-items: center; justify-content: center; }
+.app-user-workspace .app-workspace-shell.is-chat-control { --user-radius-control: var(--r-md); }
+@media (max-width: 1023px) {
+    .app-user-workspace .is-chat-control .codex-control-workspace > .app-page-header { padding-left: var(--space-16); }
+}
+.dark .app-user-workspace .app-workspace-shell.is-chat-control {
+    --user-page-bg: #101317;
+    --user-surface: #191d23;
+    --user-surface-muted: #161a20;
+    --user-surface-hover: #262d36;
+    --user-control-pressed: #26303d;
+    --user-border: #303741;
+    --user-border-strong: #4b596c;
+    --user-ink: #eef0f4;
+    --user-ink-muted: #b6c0ce;
+    --border: var(--user-border);
+}
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-icon { width: 24px; height: 24px; flex-basis: 24px; }
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link .app-workspace-nav-icon svg,
 .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link .app-workspace-nav-main > svg { width: 18px !important; height: 18px !important; flex: 0 0 18px; }

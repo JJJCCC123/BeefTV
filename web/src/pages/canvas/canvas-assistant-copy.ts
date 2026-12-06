@@ -181,7 +181,7 @@ const PROPOSAL_PARAMETER_LABELS: Record<string, string> = {
 type ProposalTargetLike = {
     nodeId: string;
     title?: string;
-    kind: "image" | "video" | "audio";
+    kind: "text" | "image" | "video" | "audio";
     model?: string;
     modelKey?: string;
     prompt: string;

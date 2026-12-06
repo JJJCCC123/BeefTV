@@ -1,4 +1,6 @@
 import { hasCanvasKeyboardHost } from "@/lib/canvas/canvas-keyboard-scope";
+import { usePluginSlot } from "@/lib/plugins/slot-registry";
+import type { CanvasToolContext } from "@/lib/plugins/plugin-types";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Hand, MousePointer2, ScanFace } from "lucide-react";
@@ -6,6 +8,7 @@ import { Hand, MousePointer2, ScanFace } from "lucide-react";
 import { FloatingDock, type FloatingDockCommand } from "@/components/ui/aceternity/floating-dock";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { useCanvasOverlayLayer } from "@/components/canvas/canvas-overlay-layer";
+import { CanvasToolbarPanelProvider } from "@/components/canvas/canvas-toolbar-panel-context";
 import { CanvasCreateMenu, type CanvasCreateCommand } from "@/components/canvas/canvas-create-menu";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { ToolbarSettingsModal } from "@/components/canvas/toolbars/toolbar-settings-modal";
@@ -21,6 +24,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeTypeId, CanvasToolMode, CanvasWorkspaceMode } from "@/types/canvas";
 
 export function CanvasToolbar({
+    pluginContext,
     selectedCount,
     libtvChrome = false,
     workspaceMode,
@@ -64,6 +68,7 @@ export function CanvasToolbar({
     onOpenGenerationHistory,
     shortcutRequestNonce,
 }: {
+    pluginContext?: CanvasToolContext;
     selectedCount: number;
     /** 兼容 LibTV 视觉基线时，仅显示原版底部 Dock 的核心入口。 */
     libtvChrome?: boolean;
@@ -109,6 +114,7 @@ export function CanvasToolbar({
     shortcutRequestNonce: number;
 }) {
     const rootRef = useRef<HTMLDivElement>(null);
+    const pluginTools = usePluginSlot("canvas.toolbar.main");
     // Keep the overlay-layer contract for focus ordering; the dedicated CSS
     // layer below lifts the dock above expanded node panels while staying below
     // the Agent drawer.
@@ -230,7 +236,7 @@ export function CanvasToolbar({
         onDeleteSelected: onDelete,
         // 以下为多选/节点悬停工具栏回调，主工具栏不使用，用 no-op 占位
         onAlign: () => {}, onArrange: () => {}, onCreateStoryboard: () => {}, onCreateReferenceGroup: () => {}, onBatchConnect: () => {}, onMergeVideos: () => {},
-        onNodeInfo: () => {}, onNodeDelete: () => {}, onNodeRetry: () => {}, onNodeEditText: () => {}, onNodeDecreaseFont: () => {}, onNodeIncreaseFont: () => {},
+        onNodeInfo: () => {}, onNodeDelete: () => {}, onNodeRetry: () => {}, onNodeEditText: () => {}, onNodeDecreaseFont: () => {}, onNodeIncreaseFont: () => {}, onNodeClearVideoContent: () => {},
         onNodeToggleDialog: () => {}, onNodeAnnotate: () => {}, onNodeGenerateImage: () => {}, onNodeUpload: () => {}, onNodeDownload: () => {}, onNodeSaveAsset: () => {},
         onNodeMaskEdit: () => {}, onNodeEmotion: () => {}, onNodePortraitTexture: () => {}, onNodeCrop: () => {}, onNodeSplit: () => {}, onNodeUpscale: () => {},
         onNodeSuperResolve: () => {}, onNodeAngle: () => {}, onNodeViewImage: () => {}, onNodeExtractVideoFrames: () => {}, onNodeExtractAudioFromVideo: () => {}, onNodeTrimVideoSegments: () => {}, onNodeCropVideo: () => {}, onNodeSubtitleErase: () => {}, onNodeDepthCapture: () => {}, onNodeSubtitles: () => {}, onNodeTimeline: () => {}, onNodeReversePrompt: () => {},
@@ -336,6 +342,12 @@ export function CanvasToolbar({
                 className="canvas-floating-dock libtv-main-dock pointer-events-auto max-w-full"
                 style={canvasDockStyle(theme)}
             />
+            <CanvasToolbarPanelProvider key={pluginContext?.canvasId}>
+                {pluginTools.filter(({ payload }) => payload.render && (!payload.when || payload.when(pluginContext || { selectedNodeIds: [], selectedNodes: [] }))).map(({ entryId, payload }) => {
+                    const Render = payload.render!;
+                    return <Render key={entryId} {...pluginContext} selectedNodeIds={pluginContext?.selectedNodeIds || []} selectedNodes={pluginContext?.selectedNodes || []}/>;
+                })}
+            </CanvasToolbarPanelProvider>
             {libtvChrome ? (
                 <button type="button" className="canvas-libtv-director-entry pointer-events-auto" onClick={onOpenDirector} aria-label="TV Director">
                     <span className="canvas-libtv-director-orb" aria-hidden="true" />

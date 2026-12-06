@@ -18,6 +18,7 @@ func TestEmptyRenderBindingRequiresTrustedFlagAndEmptyVideo(t *testing.T) {
 		allow bool
 	}{
 		{"empty video", map[string]any{"type": "video"}, true},
+		{"explicitly cleared video", map[string]any{"type": "video", "metadata": map[string]any{"generationDetached": true}}, false},
 		{"other node", map[string]any{"type": "image"}, false},
 		{"old task", map[string]any{"type": "video", "metadata": map[string]any{"taskId": "old"}}, false},
 		{"old media", map[string]any{"type": "video", "content": "resource:old"}, false},

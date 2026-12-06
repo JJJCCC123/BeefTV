@@ -425,8 +425,8 @@ func ProcessTimelineTranscription(
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil || strings.TrimSpace(input.ResourceID) == "" {
 		return FailTimelineTask(repo, logInfo, task, "转写失败", "任务缺少有效的资源引用")
 	}
-	if input.Model == "" && baseURL == "" {
-		return FailTimelineTask(repo, logInfo, task, "转写失败", "未配置本地转写服务：请设置 CANVAS_WHISPER_BASE_URL 指向 whisper.cpp 服务")
+	if input.Model == "" && baseURL == "" && !transcription.HasLocalRuntime() {
+		return FailTimelineTask(repo, logInfo, task, "转写失败", "未安装本地字幕组件；可安装字幕运行环境，或设置 CANVAS_WHISPER_BASE_URL 使用转写服务")
 	}
 	if err := requireFeature(); err != nil {
 		return FailTimelineTask(repo, logInfo, task, "转写失败", "字幕转写暂未开放")

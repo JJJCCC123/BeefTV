@@ -24,6 +24,7 @@ import {
     setEditableSelection,
     shouldPreventCollapsedStartBackspace,
     shouldPreventEditorStartBackspace,
+    splitMentionText,
     syncInlineMentionPreviews,
 } from "./canvas-mention-editable-dom";
 import { InlineReferencePreview, MentionMenu } from "./canvas-resource-mention-menu";
@@ -82,6 +83,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const pendingScrollTopRef = useRef<number | null>(null);
     const lastRenderedValueRef = useRef("");
     const lastIssueKeyRef = useRef("");
+    const lastMentionKeyRef = useRef("");
     const handledActionRef = useRef<CanvasReferenceAction | null>(null);
     const handledCaretKeyRef = useRef<number | null>(null);
     const replacingTokenRef = useRef<string | null>(null);
@@ -154,6 +156,10 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         if (!highlightLabels) return [];
         return [...activeCanvasReferences, ...assetReferences.filter((item) => value.includes(canvasResourceMentionToken(item)))];
     }, [activeCanvasReferences, assetReferences, highlightLabels, value]);
+    // The catalog can arrive after a persisted prompt, or remove a reference,
+    // without changing its text. Only rebuild when the recognized chips change.
+    const mentionKey = useMemo(() => JSON.stringify(splitMentionText(value, activeReferences)
+        .flatMap(part => part.type === "mention" ? [[part.token, part.reference.id]] : [])), [value, activeReferences]);
     // Keep the same editing surface when the first/last mention changes.
     // Replacing textarea/contenteditable loses focus and leaks subsequent keys to the canvas.
     const useRichEditor = highlightLabels;
@@ -173,7 +179,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         if (!editor || composingRef.current) return;
         const isFocused = document.activeElement === editor;
         const currentValue = serializeEditableValue(editor);
-        if (currentValue === value && lastRenderedValueRef.current === value && lastIssueKeyRef.current === issueKey) {
+        if (currentValue === value && lastRenderedValueRef.current === value && lastIssueKeyRef.current === issueKey && lastMentionKeyRef.current === mentionKey) {
             syncInlineMentionPreviews(editor, activeReferences);
             pendingSelectionRef.current = null;
             return;
@@ -183,13 +189,14 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         const scrollTop = pendingScrollTopRef.current;
         renderEditableContent(editor, value, activeReferences, referenceIssues);
         lastIssueKeyRef.current = issueKey;
+        lastMentionKeyRef.current = mentionKey;
         lastRenderedValueRef.current = value;
         if ((isFocused || hasPendingSelection) && selection !== null) setEditableSelection(editor, selection);
         pendingSelectionRef.current = null;
         reportContentSize(editor);
         if (scrollTop !== null) editor.scrollTop = scrollTop;
         pendingScrollTopRef.current = null;
-    }, [activeReferences, reportContentSize, useRichEditor, value, issueKey]);
+    }, [activeReferences, reportContentSize, useRichEditor, value, issueKey, mentionKey]);
 
     useLayoutEffect(() => {
         const anchor = useRichEditor ? editorRef.current : textareaRef.current;

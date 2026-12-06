@@ -33,7 +33,7 @@ export function incompleteCanvasProjection(id: string, scope: string, identity: 
     });
 }
 
-export type LocalCanvasContent = Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId">>;
+export type LocalCanvasContent = Partial<Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId" | "folderId" | "sourceDirectory" | "redrawWorkflow" | "viewport">>;
 export type CanvasSaveSummary = Pick<CanvasProject, "id" | "title" | "createdAt" | "updatedAt" | "revision">;
 
 export const backendSaveTails = new Map<string, Promise<void>>();

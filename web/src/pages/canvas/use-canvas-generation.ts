@@ -4,6 +4,7 @@ import { App } from "antd";
 import { startOperation } from "@/stores/use-operation-progress";
 
 import { canCanvasNodeAcceptGenerationTask, generationTaskNodeId } from "@/lib/canvas/canvas-generation-task-sync";
+import { interruptOrphanedLocalGenerations } from "@/lib/canvas/canvas-generation-orphans";
 import { triggerAutoDownloadForCompletedTask } from "@/lib/auto-download-preference";
 import { canRecoverTaskOutcome, notChargedTaskOutcome, readTaskOutcome, submissionUnknownTaskOutcome } from "@/lib/task-outcome";
 import { canvasNodeResourceId } from "@/lib/canvas/canvas-resource-id";
@@ -717,27 +718,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     // 这里只把没有持久任务身份的孤立 loading 快照标记为中断，避免覆盖已完成任务。
     useEffect(() => {
         if (!projectLoaded || !localMode) return;
-        setNodes((current) => {
-            let changed = false;
-            const next = current.map((node) => {
-                const metadata = node.metadata;
-                if (!metadata || metadata.status !== NODE_STATUS_LOADING || metadata.content || metadata.taskId || metadata.taskClientOperationId || metadata.agentGenerationContinuation?.status === "pending" || generationRequestsRef.current.has(node.id)) return node;
-                changed = true;
-                return {
-                    ...node,
-                    metadata: {
-                        ...metadata,
-                        status: NODE_STATUS_ERROR,
-                        taskOutcome: notChargedTaskOutcome(),
-                        taskStatus: "failed" as const,
-                        taskStage: undefined,
-                        taskUpdatedAt: new Date().toISOString(),
-                        errorDetails: INTERRUPTED_GENERATION_DETAILS,
-                    },
-                };
-            });
-            return changed ? next : current;
-        });
+        setNodes((current) => interruptOrphanedLocalGenerations(current, generationRequestsRef.current));
     }, [localMode, projectLoaded, setNodes]);
 
     useEffect(

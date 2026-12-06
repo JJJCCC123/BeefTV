@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -50,6 +51,7 @@ func unknownField(err error) (string, bool) {
 }
 
 var secretKeyPattern = regexp.MustCompile(`(?i)(api[_-]?key|secret|token|authorization|password|credential|private[_-]?key)`)
+var clientURLPattern = regexp.MustCompile("(?i)https?://[^\\s<>\"`]+")
 
 func sanitizeForClient(value any) any {
 	switch typed := value.(type) {
@@ -70,12 +72,18 @@ func sanitizeForClient(value any) any {
 		}
 		return out
 	case string:
-		if strings.Contains(typed, "?") && secretKeyPattern.MatchString(typed) {
-			if idx := strings.Index(typed, "?"); idx > 0 {
-				return typed[:idx]
+		return clientURLPattern.ReplaceAllStringFunc(typed, func(raw string) string {
+			parsed, err := url.Parse(raw)
+			if err != nil || parsed.Host == "" {
+				return raw
 			}
-		}
-		return typed
+			for key := range parsed.Query() {
+				if secretKeyPattern.MatchString(key) {
+					return strings.SplitN(raw, "?", 2)[0]
+				}
+			}
+			return raw
+		})
 	default:
 		return value
 	}

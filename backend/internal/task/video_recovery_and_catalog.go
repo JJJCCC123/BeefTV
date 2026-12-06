@@ -269,6 +269,7 @@ func RecoverFailedImageForUser(
 	needsPoll func(model.Task) bool,
 	needsRecheck func(model.Task) bool,
 	recoverImg func(context.Context, model.Task) error,
+	recoverReceipt func(model.Task) (*model.Task, bool, error),
 	userID, taskID string,
 ) (*model.Task, error) {
 	task, err := repo.TaskForUser(userID, taskID)
@@ -280,6 +281,15 @@ func RecoverFailedImageForUser(
 		return repo.TaskForUser(userID, taskID)
 	}
 	if !needsPoll(*task) && !needsRecheck(*task) {
+		if restored, handled, err := recoverReceipt(*task); handled {
+			if err != nil {
+				return nil, err
+			}
+			if restored != nil {
+				_ = deliver(*restored)
+				return repo.TaskForUser(userID, taskID)
+			}
+		}
 		return task, nil
 	}
 	recoverErr := recoverImg(ctx, *task)

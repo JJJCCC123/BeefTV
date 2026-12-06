@@ -44,7 +44,7 @@ export function buildConfirmedGenerationConfig(
 
 export async function executeAssistantProposal({ proposal, nodes, claims, isHandled, confirmRunnable, prepare, confirmOrder, generate, markHandled, notify, stillOwns }: ProposalExecution) {
     const kind = proposal.kind;
-    if ((kind === "audio" || kind === "mixed") && !confirmOrder) { notify("请将混合素材或配音加入统一制作方案后确认。"); return; }
+    if ((kind === "text" || kind === "audio" || kind === "mixed") && !confirmOrder) { notify("请通过统一生成方案确认文本、混合素材或配音任务。"); return; }
     if (isHandled || claims.has(proposal.proposalId)) {
         notify("这项提案已提交或正在提交，请在任务列表查看进度。");
         return;
@@ -120,7 +120,7 @@ export async function executeAssistantProposal({ proposal, nodes, claims, isHand
                 return;
             }
         }
-        if (kind === "audio" || kind === "mixed" || !modelKey) {
+        if (kind === "text" || kind === "audio" || kind === "mixed" || !modelKey) {
             notify("请通过统一生成方案确认混合素材或配音任务。");
             return;
         }

@@ -6,14 +6,13 @@ import { CanvasDeleteConfirmation } from "@/components/canvas/canvas-delete-conf
 import type { CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasProjectSidebar } from "@/components/canvas/canvas-project-sidebar";
 import { CanvasShortDramaGuide } from "@/components/canvas/canvas-short-drama-entry";
-import { CanvasUploadModal } from "@/components/canvas/canvas-upload-modal";
 import { CanvasOverlayLayerProvider } from "@/components/canvas/canvas-overlay-layer";
 import { usePersonalAssetLibrary } from "@/hooks/use-personal-asset-library";
 import { DEFAULT_DRAWING_ENGINE } from "@/lib/canvas/canvas-drawing-engine";
 import { getContextResourceNodes, buildCanvasAgentMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import { listCanvasWorkspaceProjectCanvases } from "@/lib/canvas/canvas-workspace-project";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
-import { persistCanvasTimeline, refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
+import { refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 import { createCanvasPageUiStore } from "@/stores/canvas/use-canvas-page-ui-store";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
@@ -24,8 +23,9 @@ import { useUserStore } from "@/stores/use-user-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasWorkspaceMode } from "@/types/canvas";
 import { highlightAssistantNodes } from "./canvas-assistant-highlight";
 import { CanvasAssistantSidebar } from "./canvas-assistant-sidebar";
+import { useOpenRequestedCanvasPanel } from "@/lib/canvas/canvas-side-panel-request";
 import { useExternalMcpActivityToast } from "@/hooks/use-external-mcp-activity-toast";
-import { CanvasProjectEditorDialogs } from "./canvas-project-editor-dialogs";
+import { CanvasProjectImportOverlays } from "./canvas-project-import-overlays";
 import { CanvasProjectStage } from "./canvas-project-stage";
 import { CanvasTopBar } from "./canvas-project-top-bar";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
@@ -296,6 +296,7 @@ function InfiniteCanvasPage() {
         versions.close();
         assistant.setOpen(true);
     }, [assistant, exitFocusMode, versions]);
+    useOpenRequestedCanvasPanel(projectId, openAssistant);
     // 修复素材关联并重新核对画布媒体绑定。
     const confirmForceSaveCanvas = useCallback(() => {
         modal.confirm({
@@ -578,10 +579,9 @@ function InfiniteCanvasPage() {
         message,
     });
 
-    const { linkedProjectQuery, timelineAssetInsert, mediaTools, nodeOperations, nodeEditor, handleProjectFolderInsert, renderModel, dialogNode } = mediaSelection;
-    const { handleFrameToggle, toggleBatchExpanded } = nodeEditor;
+    const { linkedProjectQuery, timelineAssetInsert, mediaTools, nodeOperations, nodeEditor, renderModel, dialogNode } = mediaSelection;
     const { deleteNodes, setPrimaryVersion } = nodeOperations;
-    const { nodeById, toolbarNode } = renderModel;
+    const { toolbarNode } = renderModel;
     const { activateShortDramaStep, shortDramaGuide, skipShortDramaGuide, clearCanvas, locateAssistantNodes, locateProjectStyleNode, styles, director, addDirectorReferenceToCanvas } = actions;
 
     if (!projectLoaded && loadError)
@@ -731,10 +731,7 @@ function InfiniteCanvasPage() {
                                 askSelectedNodes={askSelectedNodes}
                             />
 
-                            <CanvasUploadModal open={uploads.uploadModalOpen} onClose={uploads.closeUploadModal} onUpload={uploads.handleUploadFiles} onImportUrl={uploads.handleImportUrl} />
-                            <input ref={uploads.imageInputRef} type="file" accept="image/*,video/*,.mp4,.mov,.m4v,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav,.txt,.md,.markdown" multiple className="hidden" onChange={uploads.handleImageInputChange} />
-
-                            <CanvasProjectEditorDialogs
+                            <CanvasProjectImportOverlays
                                 projectId={projectId}
                                 readOnly={readOnly}
                                 theme={theme}
@@ -750,55 +747,19 @@ function InfiniteCanvasPage() {
                                 viewport={viewport}
                                 viewportSize={size}
                                 onFocusNode={focusCanvasNode}
-                                onOpenNodePromptPanel={(nodeId) => {
-                                    const selection = new Set([nodeId]);
-                                    selectedNodeIdsRef.current = selection;
-                                    setSelectedNodeIds(selection);
-                                    setSelectedConnectionId(null);
-                                    setDialogNodeId(nodeId);
-                                }}
-                                onSearchFocusNode={(nodeId) => {
-                                    const target = nodeById.get(nodeId);
-                                    const parent = target?.parentId ? nodeById.get(target.parentId) : null;
-                                    if (parent?.metadata?.frame?.collapsed) {
-                                        handleFrameToggle(parent.id); if (parent.metadata.folder) { focusCanvasNode(parent.id); return; }
-                                    }
-                                    const batchRoot = target?.metadata?.batchRootId ? nodeById.get(target.metadata.batchRootId) : null;
-                                    if (batchRoot && !batchRoot.metadata?.imageBatchExpanded) toggleBatchExpanded(batchRoot.id);
-                                    const selection = new Set([nodeId]);
-                                    selectedNodeIdsRef.current = selection; setSelectedNodeIds(selection); setSelectedConnectionId(null); focusCanvasNode(nodeId);
-                                }}
+                                uploads={uploads}
+                                mediaSelection={mediaSelection}
+                                pageUi={pageUi}
+                                selectedNodeIdsRef={selectedNodeIdsRef}
+                                timelineProject={currentProject?.timeline || null}
+                                onTimelineUpdate={(next) => updateProject(projectId, { timeline: next })}
                                 imports={{ onApplyLibTV: applyLibTVImport, onApplyTapNow: applyTapNowImport }}
-                                timeline={{
-                                    project: currentProject?.timeline || null,
-                                    onSave: (next) => persistCanvasTimeline(projectId, next),
-                                    onUpdate: (next) => updateProject(projectId, { timeline: next }),
-                                    onOpenAssetLibrary: timelineAssetInsert.openTimelineAssetLibrary,
-                                    onOpenProjectAssets: () => timelineAssetInsert.openProjectAssets("all", undefined, "timeline"),
-                                    onUploadLocalFiles: uploads.uploadTimelineMedia,
-                                    addNodeToTimelineRef: timelineAssetInsert.timelineAddNodeRef,
-                                    addMediaToTimelineRef: timelineAssetInsert.timelineMediaAddRef,
-                                    onCreateAssembledNode: uploads.createVideoNodeFromBlob,
-                                }}
                                 directorOnboardingScope={directorOnboardingScope}
                                 onDeleteNodes={deleteNodes}
                                 onAddDirectorImage={addDirectorReferenceToCanvas}
                                 onFlush={flushCanvasStorePersistence}
                                 onClearCanvas={clearCanvas}
                                 onSetPrimaryVersion={setPrimaryVersion}
-                                assets={{
-                                    pickerOpen: uploads.assetPickerOpen,
-                                    multiple: timelineAssetInsert.assetInsertScope === "canvas",
-                                    onInsertLibrary: timelineAssetInsert.handleLibraryAssetsInsert,
-                                    onClosePicker: uploads.closeAssetPicker,
-                                    projectOpen: timelineAssetInsert.projectAssetOpen,
-                                    detail: linkedProjectQuery.data,
-                                    initialCategory: timelineAssetInsert.projectAssetInitialCategory,
-                                    initialFolderId: timelineAssetInsert.projectAssetInitialFolderId,
-                                    onCloseProject: timelineAssetInsert.closeProjectAssets,
-                                    onInsertProject: timelineAssetInsert.handleTimelineProjectAssetsInsert,
-                                    onInsertFolder: timelineAssetInsert.projectAssetScope === "canvas" ? handleProjectFolderInsert : undefined,
-                                }}
                             />
                         </section>
                         {versions.preview ? <CanvasVersionPreview key={versions.preview.key} preview={versions.preview} busy={versions.restoring || versions.confirming} onReturn={versions.returnToCurrent} onShowVersions={versions.show} /> : null}

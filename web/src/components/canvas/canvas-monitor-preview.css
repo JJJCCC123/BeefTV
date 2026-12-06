@@ -1,0 +1,17 @@
+.canvas-monitor-preview { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--user-page-bg); }
+.canvas-monitor-preview svg { display: block; }
+.canvas-monitor-preview pattern circle { fill: var(--user-border-strong); opacity: .6; }
+.canvas-monitor-preview .canvas-monitor-edge { stroke: var(--user-ink-soft); fill: none; }
+.canvas-monitor-preview .canvas-monitor-node > rect { fill: var(--user-surface); stroke: var(--user-border-strong); }
+.canvas-monitor-preview .canvas-monitor-node[data-frame="true"] > rect { fill: var(--user-surface-muted); fill-opacity: .5; }
+.canvas-monitor-preview .canvas-monitor-node[data-state="running"] > rect { stroke: var(--flow-running, var(--product-accent-orange)); }
+.canvas-monitor-preview .canvas-monitor-node[data-state="error"] > rect { stroke: var(--flow-error, var(--status-error)); }
+.canvas-monitor-preview .canvas-monitor-node[data-state="done"] > rect { stroke: var(--flow-done, var(--status-success)); }
+.canvas-monitor-preview .canvas-monitor-node-heading { color: var(--user-ink); background: var(--user-surface-muted); }
+.canvas-monitor-preview .canvas-monitor-node-heading div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-monitor-preview .canvas-monitor-node-media { overflow: hidden; color: var(--user-ink-muted); }
+.canvas-monitor-preview .canvas-monitor-node-media img, .canvas-monitor-preview .canvas-monitor-node-media > span:has(img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+.canvas-monitor-preview .canvas-monitor-node-text { display: block; overflow: hidden; width: 100%; height: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-monitor-preview .canvas-monitor-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--user-ink-muted); font-size: 13px; }
+.canvas-monitor-preview :is(.canvas-monitor-caption, .canvas-monitor-warning) { position: absolute; left: var(--space-2); bottom: var(--space-1); font-size: 12px; line-height: 18px; color: var(--user-ink-muted); background: var(--user-page-bg); padding-inline: var(--space-1); }
+.canvas-monitor-preview .canvas-monitor-warning { bottom: var(--space-6); color: var(--flow-error, var(--status-error)); }

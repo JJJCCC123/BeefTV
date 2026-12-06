@@ -21,7 +21,7 @@ func (s *Service) DeliverSucceededTask(task model.Task) error {
 }
 
 func (s *Service) RecoverIncompleteGenerationDeliveries(limit int) error {
-	err := s.generationDeliverer().RecoverIncomplete(limit)
+	err := s.generationDeliverer().RecoverIncomplete(limit, s.DeliverSucceededTask)
 	if bindErr := s.recoverPendingCanvasBindings(limit); bindErr != nil {
 		log.Printf("generation canvas bind recovery paused: worker_id=%s error=%v", s.workerID, bindErr)
 	}

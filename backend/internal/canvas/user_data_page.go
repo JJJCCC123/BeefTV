@@ -37,6 +37,14 @@ type CanvasLibraryPage struct {
 }
 
 func (s *Service) UserCanvasProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string) (CanvasLibraryPage, error) {
+	return s.userCanvasProjectsPage(userID, page, pageSize, projectID, search, sort, false)
+}
+
+func (s *Service) UserEditingCanvasProjectsPage(userID string, page, pageSize int, search, sort string) (CanvasLibraryPage, error) {
+	return s.userCanvasProjectsPage(userID, page, pageSize, "", search, sort, true)
+}
+
+func (s *Service) userCanvasProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string, editing bool) (CanvasLibraryPage, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -49,7 +57,11 @@ func (s *Service) UserCanvasProjectsPage(userID string, page int, pageSize int, 
 	if pageSize > 50 {
 		pageSize = 50
 	}
-	projects, total, err := s.repo.UserCanvasProjectsPage(userID, page, pageSize, projectID, search, sort)
+	list := s.repo.UserCanvasProjectsPage
+	if editing {
+		list = s.repo.UserEditingCanvasProjectsPage
+	}
+	projects, total, err := list(userID, page, pageSize, projectID, search, sort)
 	if err != nil {
 		return CanvasLibraryPage{}, err
 	}

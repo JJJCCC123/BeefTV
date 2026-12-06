@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "react-dom/server.node";
+import { MemoryRouter } from "react-router";
+import type { ReactElement } from "react";
 import { CanvasTopBar } from "@/pages/canvas/canvas-project-top-bar";
+
+const renderToolbar = (element: ReactElement) => renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
 
 test("CanvasTopBar keeps sync status visible in the compact chrome without redundant view switches", () => {
     const noop = () => {};
-    const html = renderToStaticMarkup(<CanvasTopBar
+    const html = renderToolbar(<CanvasTopBar
         libtvChrome syncStatus={<button>已保存在本地</button>}
         workspaceView="workflow" onWorkspaceViewChange={noop} versionsOpen={false} onToggleVersions={noop}
         title="未命名工作区" titleDraft="未命名工作区" isTitleEditing={false} onTitleDraftChange={noop} onStartTitleEditing={noop} onFinishTitleEditing={noop} onCancelTitleEditing={noop}
@@ -15,12 +19,13 @@ test("CanvasTopBar keeps sync status visible in the compact chrome without redun
     expect(html).not.toContain('aria-label="工作流"');
     expect(html).not.toContain('aria-label="故事板"');
     expect(html).toContain("已保存在本地");
+    expect(html).toMatch(/<a[^>]*href="\/p\/local-codex-chat"[^>]*>[\s\S]*?返回全局<\/a>/);
 });
 
 test("CanvasTopBar caps and truncates long canvas switch labels with tooltip while preserving compact short labels", () => {
     const noop = () => {};
     const longCanvasTitle = "v241首帧渲染验收长标题测试";
-    const longHtml = renderToStaticMarkup(<CanvasTopBar
+    const longHtml = renderToolbar(<CanvasTopBar
         syncStatus={<button>已保存在本地</button>}
         workspaceView="workflow" onWorkspaceViewChange={noop} versionsOpen={false} onToggleVersions={noop}
         title={longCanvasTitle} titleDraft={longCanvasTitle} isTitleEditing={false} onTitleDraftChange={noop} onStartTitleEditing={noop} onFinishTitleEditing={noop} onCancelTitleEditing={noop}
@@ -39,7 +44,7 @@ test("CanvasTopBar caps and truncates long canvas switch labels with tooltip whi
     expect(switchButton).toContain(`class="min-w-0 truncate">${longCanvasTitle}</span>`);
     expect(switchButton).toContain("shrink-0");
 
-    const defaultHtml = renderToStaticMarkup(<CanvasTopBar
+    const defaultHtml = renderToolbar(<CanvasTopBar
         syncStatus={<button>已保存在本地</button>}
         workspaceView="workflow" onWorkspaceViewChange={noop} versionsOpen={false} onToggleVersions={noop}
         title="未命名工作区" titleDraft="未命名工作区" isTitleEditing={false} onTitleDraftChange={noop} onStartTitleEditing={noop} onFinishTitleEditing={noop} onCancelTitleEditing={noop}

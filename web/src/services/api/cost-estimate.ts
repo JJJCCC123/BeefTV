@@ -24,7 +24,7 @@ export type CostSummary = {
 
 export type CostEstimateTarget = {
     modelKey: string;
-    kind: "image" | "video" | "audio";
+    kind: "text" | "image" | "video" | "audio";
     parameters?: Record<string, string>;
     referenceImages?: number;
     referenceVideos?: number;

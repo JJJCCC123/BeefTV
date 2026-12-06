@@ -22,6 +22,7 @@ import { useCanvasMediaTools } from "./use-canvas-media-tools";
 import { useCanvasNodeClick } from "./use-canvas-node-click";
 import { useCanvasNodeActions } from "./use-canvas-node-actions";
 import { useCanvasNodeEditor } from "./use-canvas-node-editor";
+import { useCanvasClearVideoContent } from "./use-canvas-clear-video-content";
 import { useCanvasNodeOperations } from "./use-canvas-node-operations";
 import { useCanvasNodeReferences } from "./use-canvas-node-references";
 import { useCanvasNodeToolbarHover, useCanvasPointerSelectionChrome } from "./use-canvas-pointer-chrome";
@@ -160,6 +161,9 @@ export function useCanvasProjectMediaAndSelection({
     } = uploads;
 
     const replaceCanvasNodeMedia = useCallback((node: CanvasNodeData) => handleUploadRequest(node.id), [handleUploadRequest]);
+    const clearVideoContent = useCanvasClearVideoContent({
+        canvasId: projectId, readOnly, nodesRef, connectionsRef, setNodes, cancelNodeGeneration,
+    });
     const { linkedProjectQuery, refetchLinkedProject, archiveNodesToLinkedFolder, reloadCanvasNodeResource } = useCanvasResourceHandoff({
         projectId,
         linkedProjectId,
@@ -495,6 +499,7 @@ export function useCanvasProjectMediaAndSelection({
     const canvasNodeActions = useCanvasNodeActions({
         pageUi,
         replaceCanvasNodeMedia,
+        openMediaImport: readOnly ? undefined : uploads.openMediaImport,
         downloadNodeImage: nodeEditor.downloadNodeImage,
         duplicateNode,
         deleteNodes,
@@ -519,6 +524,7 @@ export function useCanvasProjectMediaAndSelection({
 
     return {
         replaceCanvasNodeMedia,
+        clearVideoContent,
         reloadCanvasNodeResource,
         linkedProjectQuery,
         canvasContext,

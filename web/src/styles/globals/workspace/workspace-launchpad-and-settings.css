@@ -90,7 +90,7 @@
     font-weight: 560 !important;
     transition: background var(--user-motion), color var(--user-motion), transform var(--user-motion);
 }
-.app-user-workspace .app-workspace-nav-link .app-workspace-nav-main { gap: 10px !important; }
+.app-user-workspace .app-workspace-nav-link .app-workspace-nav-main { gap: var(--workspace-nav-content-gap, 10px) !important; }
 .app-user-workspace .app-workspace-nav-link .app-workspace-nav-icon svg,
 .app-user-workspace .app-workspace-nav-link .app-workspace-nav-main > svg { width: 16px !important; height: 16px !important; }
 .app-user-workspace .app-workspace-nav-link.is-active { background: transparent !important; color: var(--user-ink) !important; font-weight: 680 !important; }

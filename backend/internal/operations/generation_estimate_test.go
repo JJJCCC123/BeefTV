@@ -127,8 +127,8 @@ func TestGenerationEstimateOpRejectsUnknownKinds(t *testing.T) {
 	if !ok || !op.ReadOnly {
 		t.Fatal("generation.estimate must be a registered read-only operation")
 	}
-	if _, err := op.Handler(&Context{Domain: &estimateProbe{catalog: estimateCatalog(t)}}, json.RawMessage(`{"targets":[{"modelKey":"beeftv::gpt-image-2","kind":"text"}]}`)); err == nil {
-		t.Fatal("a text target was accepted")
+	if _, err := op.Handler(&Context{Domain: &estimateProbe{catalog: estimateCatalog(t)}}, json.RawMessage(`{"targets":[{"modelKey":"beeftv::gpt-image-2","kind":"binary"}]}`)); err == nil {
+		t.Fatal("an unknown target kind was accepted")
 	}
 	large := make([]EstimateTarget, 250)
 	for i := range large {

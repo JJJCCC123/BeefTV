@@ -1,4 +1,5 @@
 /** Versioned semantic timeline plan compiled by Go internal/editing. */
+import type { TimelineSubtitleAppearance } from "@/types/timeline";
 
 export const CANONICAL_PLAN_VERSION = 1;
 
@@ -8,6 +9,7 @@ export type CanonicalPlanOutput = {
     fps: number;
     sampleRate: number;
     burnSubtitles: boolean;
+    subtitleStyle?: TimelineSubtitleAppearance;
 };
 
 export type CanonicalSegment = {

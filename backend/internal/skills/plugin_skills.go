@@ -141,6 +141,7 @@ func (s *Service) syncDirectorySkill(source skillDirSource, userID, skillID stri
 			SourceURL: source.sourceURL, SourceRef: versionLabel, SourceSubdir: entry.slug, SyncStatus: "synced",
 			LastCheckedAt: &now, LastSyncedAt: &now, Status: skillStatusEnabled, Source: 3, Tag: "others",
 			ShowcaseMediaJSON: "[]",
+			IsPrivate:         source.sourceType == skillSourceTypeManager,
 		}
 		var state *model.UserSkillState
 		if userID != "" {
@@ -154,6 +155,18 @@ func (s *Service) syncDirectorySkill(source skillDirSource, userID, skillID stri
 	}
 	if err != nil {
 		return err
+	}
+	if source.sourceType == skillSourceTypeManager && existing.ContentHash == archive.ContentHash && existing.CurrentVersionID != "" && existing.VersionLabel == versionLabel {
+		if userID == "" {
+			return nil
+		}
+		state, err := s.repo.UserSkillState(userID, skillID)
+		if err != nil {
+			return err
+		}
+		if state != nil && state.InstalledVersionID == existing.CurrentVersionID {
+			return nil
+		}
 	}
 	existing.Name, existing.Description = archive.Metadata.Name, archive.Metadata.Description
 	existing.Instruction, existing.AuthorName = string(archive.Files["SKILL.md"]), source.authorName

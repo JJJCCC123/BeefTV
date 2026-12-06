@@ -45,6 +45,7 @@ export function canCanvasNodeAcceptGenerationTask(
     const taskId = task.id?.trim() || "";
     if (!taskId) return false;
     const meta = node.metadata;
+    if (meta?.generationDetached) return false;
     if (isFileUploadOverlayActive(meta)) return false;
 
     const effectiveOrigin = resolveEffectiveCanvasNodeOrigin(meta);
@@ -118,7 +119,7 @@ export function canCanvasNodeEnterGenerationBind(
     if (canCanvasNodeAcceptGenerationTask(node, task)) return true;
     const meta = node.metadata;
     const effectiveOrigin = resolveEffectiveCanvasNodeOrigin(meta);
-    if (isFileUploadOverlayActive(meta)) return false;
+    if (meta?.generationDetached || isFileUploadOverlayActive(meta)) return false;
     if (
         effectiveOrigin === "upload"
         || effectiveOrigin === "library"

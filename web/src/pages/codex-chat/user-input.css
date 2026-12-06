@@ -1,0 +1,32 @@
+.chat-input-request {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    color: var(--user-ink);
+}
+.chat-user-input-modal .ant-modal-header { margin: 0; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border); }
+.chat-user-input-modal .ant-modal-footer { margin: 0; padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
+.chat-user-input-content { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); color: var(--user-ink); }
+.chat-choice-question { min-width: 0; margin: 0; padding: 0; border: 0; }
+.chat-choice-question legend { margin-bottom: var(--space-2); font-size: 14px; line-height: 22px; font-weight: 500; }
+.chat-choice-prompt { margin-bottom: var(--space-3); }
+.chat-choice-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 24px; }
+.chat-choice-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: var(--space-3);
+    width: 100%;
+    margin-bottom: var(--space-3);
+}
+.chat-choice-options .chat-choice-option { align-items: flex-start; min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); }
+.chat-choice-options .chat-choice-option > span:last-child { flex: 1; min-width: 0; }
+.chat-choice-options .chat-choice-option:has(input:checked) { border-color: var(--user-accent); }
+.chat-choice-label { display: block; margin-bottom: var(--space-2); font-size: 14px; line-height: 22px; font-weight: 500; }
+.chat-choice-images { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.chat-choice-images img { width: 100%; max-width: 260px; max-height: 300px; object-fit: contain; border-radius: var(--r-sm); }
+.chat-choice-receipt-selection { margin-top: var(--space-2); }

@@ -202,7 +202,7 @@
     padding: 0 14px 18px !important;
 }
 .app-user-workspace.app-product-workspace .app-workspace-nav-group[data-nav-group-heading=""] > div {
-    gap: 4px !important;
+    gap: var(--workspace-nav-group-gap, 4px) !important;
 }
 .app-user-workspace.app-product-workspace .app-workspace-nav-group + .app-workspace-nav-group {
     padding-top: 11px !important;
@@ -210,8 +210,8 @@
 .app-user-workspace.app-product-workspace .app-workspace-nav-link,
 .app-user-workspace.app-product-workspace .app-workspace-nav-link[data-nav-id="new"],
 .app-user-workspace.app-product-workspace .app-workspace-nav-link:not([data-nav-id="new"]) {
-    height: 36px !important;
-    min-height: 36px !important;
+    height: var(--workspace-nav-link-height, 36px) !important;
+    min-height: var(--workspace-nav-link-height, 36px) !important;
     padding: 0 10px !important;
     border-radius: 6px !important;
     font-size: 14px !important;

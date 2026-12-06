@@ -455,7 +455,7 @@ func (s *Service) SendImageSubmissionWithMode(ctx context.Context, task model.Ta
 			if err := json.Unmarshal(data, &payload); err != nil {
 				return nil, "", imageRecoveryError{err}
 			}
-			if _, err := generation.ImageDataURLs(payload); err != nil {
+			if _, err := generation.ImageDataURLs(payload, wire.URL); err != nil {
 				return nil, "", imageRecoveryError{err}
 			}
 			return data, mime, nil
@@ -572,7 +572,11 @@ func (s *Service) RecoverImageSubmission(ctx context.Context, task model.Task) (
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, true, imageRecoveryError{err}
 	}
-	images, err := generation.ImageDataURLs(payload)
+	wire, err := s.ImageSubmissionWire(row)
+	if err != nil {
+		return nil, true, imageRecoveryError{err}
+	}
+	images, err := generation.ImageDataURLs(payload, wire.URL)
 	if err != nil {
 		return nil, true, imageRecoveryError{fmt.Errorf("恢复图片响应: %w", err)}
 	}

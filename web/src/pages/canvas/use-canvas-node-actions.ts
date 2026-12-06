@@ -7,6 +7,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 type UseCanvasNodeActionsParams = {
     pageUi: CanvasPageUiStoreHook;
     replaceCanvasNodeMedia: CanvasNodeActionContextValue["upload"];
+    openMediaImport?: CanvasNodeActionContextValue["openMediaImport"];
     downloadNodeImage: CanvasNodeActionContextValue["download"];
     duplicateNode: (nodeId: string) => void;
     deleteNodes: (nodeIds: Set<string>) => void;
@@ -27,6 +28,7 @@ type UseCanvasNodeActionsParams = {
 export function useCanvasNodeActions({
     pageUi,
     replaceCanvasNodeMedia,
+    openMediaImport,
     downloadNodeImage,
     duplicateNode,
     deleteNodes,
@@ -49,6 +51,7 @@ export function useCanvasNodeActions({
         () => ({
             pageUi,
             upload: replaceCanvasNodeMedia,
+            openMediaImport,
             download: downloadNodeImage,
             duplicate: duplicateNodeFromContent,
             deleteNode: deleteNodeFromContent,
@@ -76,6 +79,7 @@ export function useCanvasNodeActions({
             pageUi,
             recoverAIUpscale,
             replaceCanvasNodeMedia,
+            openMediaImport,
             restorePreviousHistoryImage,
             prepareUpscaleResource,
             startUpscaleBatch,

@@ -556,6 +556,8 @@
         scrollbar-width: thin;
     }
     .provider-model-options { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--provider-model-border); }
+    .provider-model-actions { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--provider-model-border); }
+    .provider-model-action-description { font-size: 12px; line-height: 1.4; color: var(--provider-model-description); }
     .model-provider-options { width: min(176px, calc(100vw - 40px)); }
     .provider-model-menu-row {
         display: flex;

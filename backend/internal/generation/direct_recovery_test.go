@@ -36,6 +36,19 @@ func TestProviderReadsDoNotConsumeEntireGenerationWindow(t *testing.T) {
 	}
 }
 
+func TestImageRequestDefaultWaitsFiveMinutes(t *testing.T) {
+	ctx := WithRuntime(context.Background(), Runtime{Call: CallMeta{Capability: "image", RequestKind: "create"}})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com/images/generations", nil)
+	if got := generationRequestTimeout(req); got != 5*time.Minute {
+		t.Fatalf("image default waiting window = %s, want five minutes", got)
+	}
+	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if got := generationRequestTimeout(req.WithContext(bounded)); got > time.Minute || got <= 0 {
+		t.Fatalf("caller deadline was not respected: %s", got)
+	}
+}
+
 func TestVideoDownloadReportsDeliveryBeforeFetching(t *testing.T) {
 	var events []string
 	ctx := WithRuntime(context.Background(), Runtime{Stages: stageRecorder{events: &events}})

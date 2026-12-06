@@ -635,6 +635,7 @@ describe("canvas node toolbar model", () => {
             onNodeSubtitles: (target) => postProductionCalls.push(`subtitles:${target.id}`),
             onNodeTimeline: (target) => postProductionCalls.push(`timeline:${target.id}`),
             onNodeUpload: (target) => settingsCalls.push(`replace:${target.id}`),
+            onNodeClearVideoContent: (target) => settingsCalls.push(`clear:${target.id}`),
             onNodeToggleFreeResize: (target) => settingsCalls.push(`resize:${target.id}`),
             onNodeInfo: (target) => settingsCalls.push(`info:${target.id}`),
             onNodeToggleLocked: (target) => settingsCalls.push(`lock:${target.id}`),
@@ -658,9 +659,9 @@ describe("canvas node toolbar model", () => {
             onExtractVideoFrames: (preset) => presets.push(preset),
         });
         expect(wide.videoCompact).toBe(false);
-        expect(wide.videoSettingsTools.map((tool) => tool.label)).toEqual(["替换视频", "解除宽高比锁定", "锁定尺寸和位置", "节点信息"]);
+        expect(wide.videoSettingsTools.map((tool) => tool.label)).toEqual(["替换视频", "解除宽高比锁定", "锁定尺寸和位置", "节点信息", "清除视频内容"]);
         wide.videoSettingsTools.forEach((tool) => tool.onClick());
-        expect(settingsCalls).toEqual(["replace:video", "resize:video", "lock:video", "info:video"]);
+        expect(settingsCalls).toEqual(["replace:video", "resize:video", "lock:video", "info:video", "clear:video"]);
         expect(wide.videoPostProductionTools.map((tool) => [tool.id, tool.label])).toEqual([["subtitles", "字幕"], ["timeline", "剪辑"]]);
         expect(wide.inlineKeyframeTools.map((t) => t.id)).toEqual(["keyframe-current", "keyframe-first", "keyframe-last"]);
         expect(wide.videoProcessingTools.slice(0, 4).map((tool) => tool.label)).toEqual([

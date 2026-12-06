@@ -505,6 +505,9 @@ func canBindEmptyRenderNode(node map[string]any, patch TaskOutputBind) bool {
 		return false
 	}
 	metadata := nodeMetadata(node)
+	if detached, _ := metadata["generationDetached"].(bool); detached {
+		return false
+	}
 	for _, fields := range []map[string]any{node, metadata} {
 		for _, key := range []string{"taskId", "content", "storageKey", "assetId", "resourceId", "url", "dataUrl"} {
 			if value, exists := fields[key]; exists && value != nil {

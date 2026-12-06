@@ -23,7 +23,7 @@ type TaskFailure struct {
 // attempt starts without them so an earlier failure cannot describe it.
 var generationAttemptFields = []string{
 	"taskId", "taskType", "taskOutcome", "taskOutcomeSource", "taskOutputIndex", "generationOutputNodeIds",
-	"taskClientOperationId", "generationSubmissionState", "retryOf", "attemptGroupId",
+	"taskClientOperationId", "generationSubmissionState", "retryOf", "attemptGroupId", "generationDetached",
 	"taskStatus", "taskProgress", "taskStage", "taskProvider", "taskStartedAt", "taskCompletedAt", "taskDurationMs",
 	"taskErrorCode", "taskFailureDiagnostics", "taskProviderRequestId", "taskProviderCancelStatus", "taskOfficialStatus", "taskReceiptRecorded",
 	"taskCreatedAt", "taskUpdatedAt", "processingLabel", "generationFailure", "generationPreflightError",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Skill, SkillPackageFile, SkillPackageFileContent } from "../src/services/api/skills";
-import { createSkillRuntime, resolveSkillMentions } from "../src/services/skill-runtime";
+import { createSkillRuntime, resolveSkillMentions, type SkillRuntimeProfile } from "../src/services/skill-runtime";
 
 function skill(overrides: Partial<Skill> = {}): Skill {
     return {
@@ -54,6 +54,26 @@ function file(path: string, content: string, kind: SkillPackageFile["kind"] = "m
 }
 
 describe("skill runtime", () => {
+    for (const profile of ["canvas", "creation", "shortDrama", "director"] satisfies SkillRuntimeProfile[]) {
+        test(`${profile} 保留长技能和引用文件全文，不在多技能之间分摊截断`, async () => {
+            const entry = `先阅读 references/rules.md。\n${"规则正文😀".repeat(10_000)}\nENTRY_END`;
+            const reference = `${"执行细则".repeat(20_000)}\nREFERENCE_END`;
+            const runtime = createSkillRuntime({
+                getFile: async (_id, path) => ({ file: file(path, path === "SKILL.md" ? entry : reference) }),
+                listFiles: async () => ({ files: [file("references/rules.md", reference).file] }),
+            });
+            const result = await runtime.prepare({
+                profile,
+                prompt: "处理长技能",
+                skills: [skill(), skill({ skillId: "second", skillName: "第二技能" })],
+                selectedSkillIds: ["director", "second"],
+            });
+            expect(result.prompt.split(entry)).toHaveLength(3);
+            expect(result.prompt.split(reference)).toHaveLength(3);
+            expect(result.metadata.skillFiles).toHaveLength(4);
+        });
+    }
+
     test("技能引用解析由统一规则同时支持稳定 token 和自然提及", () => {
         const director = skill();
         const storyboard = skill({ skillId: "storyboard", skillName: "小说转分镜" });

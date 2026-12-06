@@ -359,6 +359,15 @@ func doBinaryWithAdmission(req *http.Request, onChunk func(string, []byte), admi
 	if err := req.Context().Err(); err != nil {
 		return nil, "", err
 	}
+	requestKind := runtime.Call.RequestKind
+	if requestKind == "" {
+		requestKind = ProviderRequestKind(req.Method, req.URL.Path)
+	}
+	if hasRuntime && runtime.Submissions != nil && requestKind == "create" {
+		if err := runtime.Submissions.WaitForSubmission(req.Context()); err != nil {
+			return nil, "", err
+		}
+	}
 	if admit != nil {
 		if err := admit(); err != nil {
 			return nil, "", err

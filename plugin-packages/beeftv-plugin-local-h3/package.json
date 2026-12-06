@@ -1,0 +1,141 @@
+{
+  "name": "beeftv-plugin-local-h3",
+  "version": "1.2.1",
+  "description": "本地 H3 工作流与云端 H3 API，共用画布分镜与参考素材。",
+  "type": "module",
+  "keywords": [
+    "beeftv-plugin"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "*.mjs",
+    "README.md"
+  ],
+  "beeftv": {
+    "name": "H3 视频服务",
+    "permissions": [
+      "generation.run",
+      "media.read"
+    ],
+    "contributes": {
+      "providers": [
+        {
+          "id": "local-h3-tela",
+          "label": "本地 H3 · Tela",
+          "module": "./tela.mjs",
+          "baseUrl": "http://127.0.0.1:8766",
+          "capabilities": ["video"],
+          "scopes": ["user.custom-channel", "canvas", "creation", "agent"],
+          "auth": { "type": "none" },
+          "requiresPublicMediaUrls": false,
+          "mediaTransport": { "image": "inline", "audio": "inline", "video": "inline" }
+        },
+        {
+          "id": "local-h3-ref2va",
+          "label": "本地 H3 · 分镜生视频",
+          "module": "./ref2va.mjs",
+          "baseUrl": "http://127.0.0.1:8188",
+          "capabilities": [
+            "video"
+          ],
+          "scopes": [
+            "user.custom-channel",
+            "canvas",
+            "creation",
+            "agent"
+          ],
+          "auth": {
+            "type": "none"
+          },
+          "requiresPublicMediaUrls": false,
+          "mediaTransport": {
+            "image": "inline",
+            "video": "inline",
+            "audio": "inline"
+          }
+        },
+        {
+          "id": "hi-run-h3",
+          "label": "hi.run 云端 H3",
+          "module": "./cloud.mjs",
+          "baseUrl": "https://hi.hi.run/api/open/v1",
+          "capabilities": ["video"],
+          "scopes": ["user.custom-channel", "canvas", "creation", "agent"],
+          "auth": { "type": "bearer" },
+          "requiresPublicMediaUrls": false,
+          "mediaTransport": { "image": "inline", "video": "inline", "audio": "inline" }
+        }
+      ],
+      "workflows": [
+        {
+          "id": "h3Ref2va",
+          "label": "H3 Ref2VA · 本地分镜生成",
+          "providerId": "local-h3-ref2va",
+          "capability": "video",
+          "parameters": [
+            {
+              "name": "prompt",
+              "type": "string",
+              "required": true,
+              "mapping": "prompt"
+            },
+            {
+              "name": "duration",
+              "type": "integer",
+              "min": 3,
+              "max": 15,
+              "mapping": "duration"
+            },
+            {
+              "name": "resolution",
+              "type": "string",
+              "values": [
+                "720p"
+              ],
+              "mapping": "resolution"
+            },
+            {
+              "name": "aspectRatio",
+              "type": "string",
+              "values": [
+                "16:9",
+                "9:16"
+              ],
+              "mapping": "aspectRatio"
+            },
+            {
+              "name": "images",
+              "type": "array",
+              "required": true,
+              "min": 1,
+              "max": 9,
+              "mapping": "images"
+            },
+            {
+              "name": "videos",
+              "type": "array",
+              "required": false,
+              "min": 0,
+              "max": 0,
+              "mapping": "videos"
+            },
+            {
+              "name": "audios",
+              "type": "array",
+              "max": 3,
+              "mapping": "audios"
+            }
+          ],
+          "defaults": {
+            "duration": 5,
+            "resolution": "720p",
+            "generateAudio": true,
+            "aspectRatio": "16:9"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -14,23 +14,52 @@ import (
 	localtask "infinite-canvas/backend/internal/task"
 )
 
-const recoveryBatchLimit = 64
+const (
+	recoveryBatchLimit          = 64
+	recoveryDownloadConcurrency = 4
+)
 
 type Deliverer struct {
 	store   Store
 	media   Media
 	mu      sync.Mutex
 	afterID string
+	active  map[string]*deliveryAttempt
+	scanMu  sync.Mutex
+}
+
+type deliveryAttempt struct {
+	done chan struct{}
+	err  error
 }
 
 func New(store Store, media Media) *Deliverer {
 	return &Deliverer{store: store, media: media}
 }
 
-func (d *Deliverer) Deliver(task model.Task) error {
+func (d *Deliverer) Deliver(task model.Task) (deliveryErr error) {
 	if d == nil || d.store == nil || strings.TrimSpace(task.ID) == "" || task.Status != model.TaskStatusSucceeded {
 		return nil
 	}
+	d.mu.Lock()
+	if pending := d.active[task.ID]; pending != nil {
+		d.mu.Unlock()
+		<-pending.done
+		return pending.err
+	}
+	if d.active == nil {
+		d.active = make(map[string]*deliveryAttempt)
+	}
+	attempt := &deliveryAttempt{done: make(chan struct{})}
+	d.active[task.ID] = attempt
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		attempt.err = deliveryErr
+		delete(d.active, task.ID)
+		close(attempt.done)
+		d.mu.Unlock()
+	}()
 	if DeliveryPaused(task.Stage) {
 		return nil
 	}
@@ -148,16 +177,21 @@ func (d *Deliverer) recordAttemptFailure(task model.Task, err error) {
 	}
 }
 
-func (d *Deliverer) RecoverIncomplete(limit int) error {
+// RecoverIncomplete bounds concurrent downloads and settles each task through
+// deliver immediately, so a slow artifact cannot hold back other canvas writes.
+func (d *Deliverer) RecoverIncomplete(limit int, deliver func(model.Task) error) error {
 	if d == nil || d.store == nil {
 		return nil
+	}
+	d.scanMu.Lock()
+	defer d.scanMu.Unlock()
+	if deliver == nil {
+		deliver = d.Deliver
 	}
 	if limit <= 0 {
 		limit = recoveryBatchLimit
 	}
-	d.mu.Lock()
 	afterID := d.afterID
-	d.mu.Unlock()
 	tasks, err := d.store.SucceededTasksForDelivery(afterID, limit)
 	if err != nil {
 		return err
@@ -169,25 +203,29 @@ func (d *Deliverer) RecoverIncomplete(limit int) error {
 			return err
 		}
 	}
-	d.mu.Lock()
 	if len(tasks) == 0 || len(tasks) < limit {
 		d.afterID = ""
 	} else {
 		d.afterID = tasks[len(tasks)-1].ID
 	}
-	d.mu.Unlock()
-	var errs error
-	for _, task := range tasks {
-		stored, loadErr := d.loadedOutputs(task.ID)
-		if loadErr == nil && localtask.DeliveryComplete(task.ResultJSON, stored, task.Type) {
-			d.markSettled(task)
-			continue
-		}
-		if err := d.Deliver(task); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("task %s: %w", task.ID, err))
-		}
+	errs := make([]error, len(tasks))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for range min(recoveryDownloadConcurrency, len(tasks)) {
+		workers.Go(func() {
+			for index := range jobs {
+				if err := deliver(tasks[index]); err != nil {
+					errs[index] = fmt.Errorf("task %s: %w", tasks[index].ID, err)
+				}
+			}
+		})
 	}
-	return errs
+	for index := range tasks {
+		jobs <- index
+	}
+	close(jobs)
+	workers.Wait()
+	return errors.Join(errs...)
 }
 
 func (d *Deliverer) LoadedOutputs(taskID string) ([]localtask.CanonicalOutput, error) {

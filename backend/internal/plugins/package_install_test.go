@@ -634,6 +634,12 @@ func TestBundledPluginDirsManifestAndDesktopAgentHostResolution(t *testing.T) {
 		"beeftv-plugin-ysdui":  false,
 	}
 	for _, name := range names {
+		if name == "beeftv-plugin-redraw-flow" {
+			if _, err := os.Stat(filepath.Join(repoPluginPackages, name, "runner.mjs")); err != nil {
+				t.Fatal(err)
+			}
+			continue // host-owned runtime assets, not a protocol plugin
+		}
 		if _, ok := wantNames[name]; !ok {
 			t.Fatalf("bundled-plugin-dirs.txt must only contain built-in default plugins, got unexpected %q", name)
 		}
@@ -714,6 +720,12 @@ func TestBundledPluginDirsManifestAndDesktopAgentHostResolution(t *testing.T) {
 				runtimeExecutable = prevExec
 				runtimeGOOS = prevGOOS
 			})
+			if dir, ok := BundledWorkflowDir("beeftv-plugin-redraw-flow"); !ok || dir != filepath.Join(bundledPluginsRoot, "beeftv-plugin-redraw-flow") {
+				t.Fatalf("workflow runtime not resolved from desktop bundle: %q, %v", dir, ok)
+			}
+			if _, ok := BundledSampleDir("beeftv-plugin-redraw-flow"); ok {
+				t.Fatal("private workflow must not be loaded as a protocol plugin")
+			}
 
 			for _, nonBundled := range []string{
 				"beeftv-plugin-slot-test",

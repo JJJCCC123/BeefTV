@@ -40,7 +40,7 @@ func (s *Service) resumeTaskDeliveryForUser(_ context.Context, userID, taskID st
 }
 
 func (s *Service) recoverFailedImageForUser(ctx context.Context, userID, taskID string) (*model.Task, error) {
-	return localtask.RecoverFailedImageForUser(ctx, s.repo, s.DeliverSucceededTask, imageRecoveryNeedsPolling, s.managedImageNeedsRecheck, s.recoverFailedImage, userID, taskID)
+	return localtask.RecoverFailedImageForUser(ctx, s.repo, s.DeliverSucceededTask, imageRecoveryNeedsPolling, s.managedImageNeedsRecheck, s.recoverFailedImage, s.recoverAcceptedImage, userID, taskID)
 }
 
 func (s *Service) recoverFailedVideoOrUpscaleForUser(ctx context.Context, userID, taskID string) (*model.Task, error) {

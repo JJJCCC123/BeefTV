@@ -63,6 +63,12 @@ func (p appResourcePort) PersistGeneratedVideoFile(userID, identity, mimeType, f
 
 type appLimitsPort struct{ service *Service }
 
+type appSubmissionPacer struct{ service *Service }
+
+func (p appSubmissionPacer) WaitForSubmission(ctx context.Context) error {
+	return p.service.platformDomain().WaitForSubmission(ctx)
+}
+
 func (p appLimitsPort) GeneratedFileBytes(ctx context.Context) (int64, error) {
 	policy, err := p.service.RuntimePolicy()
 	if err != nil {
@@ -246,6 +252,7 @@ func (s *Service) applyGenerationRuntime(ctx context.Context, meta generation.Ca
 		ReferenceStorage: s.newReferenceStoragePort(),
 		Resources:        appResourcePort{service: s},
 		Limits:           appLimitsPort{service: s},
+		Submissions:      appSubmissionPacer{service: s},
 		Receipts:         appReceiptPort{service: s},
 		Images:           appImagePort{service: s},
 		ManagedMedia:     s.mediaAttempts().ManagedPort(),

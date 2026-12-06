@@ -102,19 +102,21 @@ type SourceMeta struct {
 }
 
 type Options struct {
-	Width         int   `json:"width"`
-	Height        int   `json:"height"`
-	FPS           int   `json:"fps"`
-	SampleRate    int   `json:"sampleRate"`
-	BurnSubtitles *bool `json:"burnSubtitles"`
+	Width         int                 `json:"width"`
+	Height        int                 `json:"height"`
+	FPS           int                 `json:"fps"`
+	SampleRate    int                 `json:"sampleRate"`
+	BurnSubtitles *bool               `json:"burnSubtitles"`
+	SubtitleStyle *SubtitleAppearance `json:"subtitleStyle,omitempty"`
 }
 
 type Output struct {
-	Width         int  `json:"width"`
-	Height        int  `json:"height"`
-	FPS           int  `json:"fps"`
-	SampleRate    int  `json:"sampleRate"`
-	BurnSubtitles bool `json:"burnSubtitles"`
+	Width         int                 `json:"width"`
+	Height        int                 `json:"height"`
+	FPS           int                 `json:"fps"`
+	SampleRate    int                 `json:"sampleRate"`
+	BurnSubtitles bool                `json:"burnSubtitles"`
+	SubtitleStyle *SubtitleAppearance `json:"subtitleStyle,omitempty"`
 }
 
 // Plan is the versioned semantic timeline render plan.
@@ -195,6 +197,13 @@ func NormalizeOptions(opts Options) (Options, error) {
 	}
 	if opts.SampleRate < MinSampleRate || opts.SampleRate > MaxSampleRate {
 		return opts, ErrInvalidOutput
+	}
+	if opts.SubtitleStyle != nil {
+		style, err := normalizeSubtitleAppearance(*opts.SubtitleStyle)
+		if err != nil {
+			return opts, err
+		}
+		opts.SubtitleStyle = &style
 	}
 	return opts, nil
 }

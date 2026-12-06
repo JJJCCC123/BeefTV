@@ -31,6 +31,7 @@ type CanvasNodeToolbarProps = {
     onAnnotate: (node: CanvasNodeData) => void;
     onGenerateImage: (node: CanvasNodeData) => void;
     onUpload: (node: CanvasNodeData) => void;
+    onClearVideoContent: (node: CanvasNodeData) => void;
     onDownload: (node: CanvasNodeData) => void;
     onSaveAsset: (node: CanvasNodeData) => void;
     onMaskEdit: (node: CanvasNodeData) => void;
@@ -81,6 +82,7 @@ export function CanvasNodeToolbar({
     onAnnotate,
     onGenerateImage,
     onUpload,
+    onClearVideoContent,
     onDownload,
     onSaveAsset,
     onMaskEdit,
@@ -253,6 +255,7 @@ export function CanvasNodeToolbar({
         onNodeAnnotate: onAnnotate,
         onNodeGenerateImage: onGenerateImage,
         onNodeUpload: onUpload,
+        onNodeClearVideoContent: onClearVideoContent,
         onNodeDownload: onDownload,
         onNodeSaveAsset: onSaveAsset,
         onNodeMaskEdit: onMaskEdit,

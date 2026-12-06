@@ -42,7 +42,7 @@ func NewClient(baseURL string) *Client {
 
 func (c *Client) Transcribe(ctx context.Context, wavPath string, language string) ([]Segment, string, error) {
 	if c == nil || c.BaseURL == "" {
-		return nil, "", fmt.Errorf("本地转写服务未配置：请设置 %s", BaseURLEnv)
+		return transcribeRuntime(ctx, wavPath, language)
 	}
 	httpClient := c.HTTP
 	if httpClient == nil {

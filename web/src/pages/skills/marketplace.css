@@ -87,7 +87,8 @@
 .skill-market-page > .app-section-page-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .skill-market-content { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-top: 4px; }
 .skill-market-content::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.skill-market-pagination { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 12px; padding-top: 16px; }
+.skill-market-page .skill-directory-filter { display: flex; flex-shrink: 0; align-items: center; flex-wrap: wrap; gap: 12px; padding-block: 4px 16px; }
+.skill-market-page .skill-directory-select { width: min(360px, 100%); }
 
 .skill-publish-note, .skill-publish-intro { color: var(--user-ink-muted); font-size: var(--fs-caption); line-height: 1.65; }
 .skill-publish-authorization { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0; font-size: var(--fs-caption); color: var(--user-ink-muted); }

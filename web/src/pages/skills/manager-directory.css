@@ -1,0 +1,173 @@
+.manager-directory {
+    --manager-folder-front: var(--palette-channel-amber-300);
+    --manager-folder-back: color-mix(in srgb, var(--palette-channel-amber-300) 72%, var(--palette-channel-amber-800));
+    --manager-folder-highlight: color-mix(in srgb, var(--palette-channel-amber-300) 62%, var(--color-neutral-0));
+    --manager-folder-paper: var(--color-neutral-50);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: var(--space-3);
+    color: var(--user-ink, var(--fg));
+}
+
+.manager-directory .manager-directory-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.manager-directory .manager-directory-location {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.manager-directory .ant-breadcrumb ol {
+    align-items: center;
+    row-gap: var(--space-1);
+    overflow-wrap: anywhere;
+}
+
+.manager-directory .manager-directory-search {
+    flex: 0 1 320px;
+    min-width: 0;
+}
+
+.manager-directory .manager-directory-content {
+    min-height: 200px;
+    padding: var(--space-1);
+}
+
+.manager-directory[data-scroll="contained"] .manager-directory-content {
+    max-height: 48vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.manager-directory .manager-directory-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    align-items: start;
+    gap: var(--space-4) var(--space-3);
+}
+
+.manager-directory .manager-directory-tile {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    text-align: center;
+}
+
+.manager-directory .manager-directory-folder,
+.manager-directory .manager-directory-file-button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    font: inherit;
+    cursor: pointer;
+}
+
+.manager-directory .manager-directory-tile:hover {
+    background: var(--surface-hover);
+}
+
+.manager-directory .manager-directory-file[data-selected="true"] {
+    border-color: var(--workspace-border-strong);
+    background: var(--surface-active);
+}
+
+.manager-directory .manager-directory-folder:focus-visible,
+.manager-directory .manager-directory-file-button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+.manager-directory .manager-directory-folder:disabled,
+.manager-directory .manager-directory-file-button:disabled {
+    cursor: default;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.manager-directory .manager-directory-folder-icon {
+    width: 76px;
+    height: 64px;
+    flex: none;
+}
+
+.manager-directory .manager-directory-file-button {
+    width: 100%;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+}
+
+.manager-directory .manager-directory-file-icon {
+    width: 52px;
+    height: 64px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.manager-directory .manager-directory-name {
+    max-width: 100%;
+    min-height: 22px;
+    font-size: var(--fs-body);
+    font-weight: 500;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+
+.manager-directory .manager-directory-checkbox {
+    position: absolute;
+    top: var(--space-2);
+    left: var(--space-2);
+}
+
+.manager-directory-status,
+.manager-directory .manager-directory-selection {
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: var(--fs-caption);
+    line-height: 18px;
+}
+
+.manager-directory .manager-directory-selection {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.manager-directory .manager-directory-empty {
+    margin: 0;
+    padding: var(--space-6) 0;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: var(--fs-body);
+    line-height: 22px;
+}
+
+.manager-directory-details {
+    max-width: min(360px, 70vw);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.manager-directory-details p {
+    margin: 0 0 var(--space-2);
+}
+
+@media (max-width: 600px) {
+    .manager-directory .manager-directory-location,
+    .manager-directory .manager-directory-search {
+        flex-basis: 100%;
+    }
+}

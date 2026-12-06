@@ -164,7 +164,7 @@ export function CanvasNodePromptComposerHeader({
             <div className="ml-auto flex shrink-0 items-center justify-end gap-1">
                 {expanded ? <CanvasPromptFontControl /> : null}
                 {promptActionEntries
-                    .filter((entry) => !entry.payload.optimizer && entry.payload.id !== "prompt-optimizer")
+                    .filter((entry) => entry.payload.placement !== "model-picker" && !entry.payload.optimizer && entry.payload.id !== "prompt-optimizer")
                     .filter((entry) => !entry.payload.nodeTypes?.length || entry.payload.nodeTypes.includes(mode))
                     .map((entry) => {
                         const actionProps = {

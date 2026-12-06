@@ -169,9 +169,22 @@ func (r *Repository) ProjectCanvasSummariesPage(userID string, projectID string,
 }
 
 func (r *Repository) UserCanvasProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string) ([]model.CanvasProject, int64, error) {
+	return r.userCanvasProjectsPage(userID, page, pageSize, projectID, search, sort, false)
+}
+
+func (r *Repository) UserEditingCanvasProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string) ([]model.CanvasProject, int64, error) {
+	return r.userCanvasProjectsPage(userID, page, pageSize, projectID, search, sort, true)
+}
+
+func (r *Repository) userCanvasProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string, editing bool) ([]model.CanvasProject, int64, error) {
 	var projects []model.CanvasProject
 	var total int64
 	query := r.db.Model(&model.CanvasProject{}).Where("user_id = ?", userID)
+	if editing {
+		query = query.Where(`EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(payload_json) THEN payload_json ELSE '{}' END, '$.nodes') AS node
+			WHERE json_extract(node.value, '$.type') = 'video'
+			AND json_type(node.value, '$.metadata.videoSegmentPlan') = 'object')`)
+	}
 	if projectID == "independent" {
 		query = query.Where("project_id = '' OR project_id IS NULL")
 	} else if projectID != "" && projectID != "all" {

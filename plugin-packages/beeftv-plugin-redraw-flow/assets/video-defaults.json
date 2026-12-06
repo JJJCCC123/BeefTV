@@ -1,0 +1,5 @@
+{
+  "api": { "protocol": "hi-run-h3", "modelKey": "h3-video-prism" },
+  "local": null,
+  "client": { "workflow": "MiniMaxH3_全能无内置增强提示词" }
+}

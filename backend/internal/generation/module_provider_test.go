@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -37,7 +38,9 @@ export async function query(taskId, request, ctx) {
 }
 export async function models(ctx) {
   if (ctx.config.baseUrl !== 'http://127.0.0.1:8188') throw new Error('wrong address ' + ctx.config.baseUrl);
-  return [{ id: 'portrait.app.json', displayName: '人像' }, { id: ' ' }, { id: 'portrait.app.json' }, { id: 'clip.app.json', capability: 'video' }];
+  return [{ id: 'portrait.app.json', displayName: '人像' }, { id: ' ' }, { id: 'portrait.app.json' },
+    { id: 'clip.app.json', capability: 'video', defaultParameters: { durationSeconds: '7' },
+      videoCapabilitiesVersion: 'live-revision', videoCapabilities: { operations: ['reference_to_video'], references: { maxImages: 8, maxAudios: 2, maxVideos: 0 } } }];
 }
 `
 
@@ -217,6 +220,13 @@ func TestReadingModelsOfAPluginChannelAsksThePlugin(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "portrait.app.json|人像|image,clip.app.json||video" {
 		t.Fatalf("items = %v", got)
+	}
+	if items[1].VideoCapabilitiesVersion == nil || *items[1].VideoCapabilitiesVersion != "live-revision" || items[1].DefaultParameters.DurationSeconds != "7" {
+		t.Fatalf("plugin's live capabilities were lost: %#v", items[1])
+	}
+	var video map[string]any
+	if err := json.Unmarshal(items[1].VideoCapabilities, &video); err != nil || video["references"].(map[string]any)["maxAudios"] != float64(2) {
+		t.Fatalf("plugin references = %s, err = %v", items[1].VideoCapabilities, err)
 	}
 
 	_, err = FetchChannelModelCatalog(context.Background(), actor, ChannelModelsRequest{BaseURL: "http://other:8188", Protocol: "module-image"}, nil, fetch, nil, registry.Resolve)

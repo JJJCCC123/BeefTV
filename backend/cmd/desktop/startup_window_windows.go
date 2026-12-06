@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"infinite-canvas/backend/internal/appearance"
 	"infinite-canvas/backend/internal/webviewlock"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -125,7 +126,7 @@ func notifyBlockingWebViewProfileError(err error) {
 	if msg == "" {
 		return
 	}
-	title, err1 := windows.UTF16PtrFromString("BeefTV 启动受阻")
+	title, err1 := windows.UTF16PtrFromString(appearance.DefaultBrandName + " 启动受阻")
 	body, err2 := windows.UTF16PtrFromString(msg)
 	if err1 != nil || err2 != nil {
 		return

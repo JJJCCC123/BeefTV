@@ -22,6 +22,34 @@ type historicalLayout struct {
 	imageTable     bool
 }
 
+// The existing ledger is immutable; new migrations must append the complete catalog suffix.
+func assertMigrationLedgerExtended(t *testing.T, before, after []localSchemaMigration) {
+	t.Helper()
+	if len(before) == 0 || len(after) <= len(before) {
+		t.Fatal("migration ledger was not extended")
+	}
+	for i, row := range before {
+		if row.Version != after[i].Version || row.Name != after[i].Name || !row.AppliedAt.Equal(after[i].AppliedAt) {
+			t.Fatal("old migration ledger changed")
+		}
+	}
+	want := []localMigration{}
+	for _, step := range canonicalLocalMigrations() {
+		if step.version > before[len(before)-1].Version {
+			want = append(want, step)
+		}
+	}
+	added := after[len(before):]
+	if len(added) != len(want) {
+		t.Fatalf("migration suffix count: %d, want %d", len(added), len(want))
+	}
+	for i, row := range added {
+		if row.Version != want[i].version || row.Name != want[i].name {
+			t.Fatalf("migration suffix identity: %+v", row)
+		}
+	}
+}
+
 func historicalLayouts() map[string]historicalLayout {
 	at := func(version int64, name string) localSchemaMigration {
 		return localSchemaMigration{Version: version, Name: name, AppliedAt: time.Unix(version*100, 0).UTC()}

@@ -688,7 +688,12 @@ export function useCanvasUpload({
     return {
         assetPickerOpen,
         uploadModalOpen,
-        closeUploadModal: () => setUploadModalOpen(false),
+        uploadModalKind: uploadTargetRef.current?.mediaKind,
+        openMediaImport: (options: { kind: "image" | "audio"; onImported: (nodeIds: string[]) => Promise<void> }) => {
+            uploadTargetRef.current = { mediaKind: options.kind, onImported: options.onImported };
+            setUploadModalOpen(true);
+        },
+        closeUploadModal: () => { setUploadModalOpen(false); uploadTargetRef.current = null; },
         handleImportUrl: dnd.handleImportUrl,
         closeAssetPicker,
         createVideoNodeFromBlob,

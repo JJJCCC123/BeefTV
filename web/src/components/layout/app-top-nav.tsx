@@ -15,12 +15,16 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const navigate = useNavigate();
     const [mobileSidebarExpanded, setMobileSidebarExpanded] = useState(false);
     const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(readWorkspaceSidebarCollapsed);
+    const [editingSidebarExpanded, setEditingSidebarExpanded] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
     useDesktopUpdateBootstrap();
 
     const hideChrome = pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pathname);
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
     const creationWorkspace = pathname === "/create";
+    const chatControl = pathname === "/p/local-codex-chat";
+    const editingWorkspace = pathname === "/p/local-film-workbench";
+    const sidebarCollapsed = editingWorkspace ? !editingSidebarExpanded : desktopSidebarCollapsed;
 
     const isMobileViewport = () => window.innerWidth < 1024;
 
@@ -29,6 +33,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             setMobileSidebarExpanded((current) => !current);
             return;
         }
+        if (editingWorkspace) { setEditingSidebarExpanded(current => !current); return; }
         setDesktopSidebarCollapsed((current) => {
             const next = !current;
             writeWorkspaceSidebarCollapsed(next);
@@ -37,11 +42,13 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     };
 
     const expandDesktopSidebar = () => {
+        if (editingWorkspace) { setEditingSidebarExpanded(true); return; }
         setDesktopSidebarCollapsed(false);
         writeWorkspaceSidebarCollapsed(false);
     };
 
     const collapseDesktopSidebar = () => {
+        if (editingWorkspace) { setEditingSidebarExpanded(false); return; }
         setDesktopSidebarCollapsed(true);
         writeWorkspaceSidebarCollapsed(true);
     };
@@ -75,7 +82,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     return (
         <>
-            <div className={cn("app-workspace-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden", spatialWorkbench && "is-spatial", creationWorkspace && "is-creation-workspace")}>
+            <div className={cn("app-workspace-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden", spatialWorkbench && "is-spatial", creationWorkspace && "is-creation-workspace", chatControl && "is-chat-control")}>
                 {!hideChrome && mobileSidebarExpanded ? <button type="button" className="app-workspace-sidebar-scrim lg:hidden" aria-label="收起侧栏" onClick={() => setMobileSidebarExpanded(false)} /> : null}
 
                 <div className="app-workspace-main-row flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -84,11 +91,11 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                             className={cn(
                                 "app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden",
                                 mobileSidebarExpanded && "is-mobile-expanded",
-                                desktopSidebarCollapsed && "is-collapsed",
+                                sidebarCollapsed && "is-collapsed",
                             )}
                         >
                             <WorkspaceSidebarNav
-                                collapsed={desktopSidebarCollapsed}
+                                collapsed={sidebarCollapsed}
                                 onNavigate={handleNavClick}
                                 onOpenSearch={() => setPaletteOpen(true)}
                                 onExpand={expandDesktopSidebar}

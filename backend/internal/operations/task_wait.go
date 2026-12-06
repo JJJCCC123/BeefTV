@@ -142,6 +142,7 @@ type taskWaitTaskView struct {
 	Outputs     []model.TaskOutput `json:"outputs"`
 	ResultState string             `json:"resultState"`
 	Error       string             `json:"error,omitempty"`
+	Outcome     *model.TaskOutcome `json:"outcome,omitempty"`
 	State       string             `json:"state"`
 	Reason      string             `json:"reason"`
 	CreatedAt   time.Time          `json:"createdAt"`
@@ -407,6 +408,7 @@ func readTaskWaitObservation(ctx context.Context, domain Domain, userID string, 
 			Outputs:     outputs,
 			ResultState: task.ResultState,
 			Error:       task.Error,
+			Outcome:     task.Outcome,
 			State:       state.State,
 			Reason:      state.Reason,
 			CreatedAt:   task.CreatedAt,
@@ -475,9 +477,6 @@ func taskWaitNodeBound(domain Domain, userID, canvasID, nodeID string, taskIDs [
 		if nodeStringValue(metadata["status"]) != "success" {
 			return false, nil
 		}
-		if !strings.HasPrefix(nodeStringValue(metadata["storageKey"]), "resource:") {
-			return false, nil
-		}
 		if value, exists := metadata["resourceReloadAvailable"]; exists && value != nil {
 			if flag, ok := value.(bool); ok && flag {
 				return false, nil
@@ -487,6 +486,12 @@ func taskWaitNodeBound(domain Domain, userID, canvasID, nodeID string, taskIDs [
 			if phase := nodeStringValue(outcome["phase"]); phase != "" && phase != "ready" {
 				return false, nil
 			}
+		}
+		if kind := nodeStringValue(node["type"]); kind == "text" || kind == "markdown" {
+			return nodeStringValue(metadata["content"]) != "", nil
+		}
+		if !strings.HasPrefix(nodeStringValue(metadata["storageKey"]), "resource:") {
+			return false, nil
 		}
 		return true, nil
 	}

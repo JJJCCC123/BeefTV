@@ -7,6 +7,8 @@
     "external-agents",
     "beeftv-cli",
     "http-api",
+    "local-creative-tools",
+    "codex-canvas-control",
     "storyboard-operations",
     "code-map",
     "backend-database",

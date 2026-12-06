@@ -11,13 +11,15 @@ import (
 )
 
 type SkillListFilter struct {
-	UserID string
-	Scope  string
-	Search string
-	Tag    string
-	Sort   string
-	Limit  int
-	Offset int
+	UserID     string
+	Scope      string
+	Search     string
+	Tag        string
+	Sort       string
+	Limit      int
+	Offset     int
+	IncludeIDs []string
+	ExcludeIDs []string
 }
 
 type SkillMetrics struct {
@@ -46,6 +48,12 @@ func (r *Repository) Skills(filter SkillListFilter) ([]model.Skill, int64, error
 	}
 	if filter.Tag != "" {
 		query = query.Where("skills.tag = ?", filter.Tag)
+	}
+	if filter.IncludeIDs != nil {
+		query = query.Where("skills.id IN ?", filter.IncludeIDs)
+	}
+	if len(filter.ExcludeIDs) > 0 {
+		query = query.Where("skills.id NOT IN ?", filter.ExcludeIDs)
 	}
 	// 用户状态按用户和技能唯一，列表 JOIN 不会重复；不要设置 DISTINCT，避免 GORM 将其带入 PostgreSQL 的热门排序查询。
 	var total int64

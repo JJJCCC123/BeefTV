@@ -110,6 +110,14 @@ export type TimelineClip = {
     directMedia?: TimelineDirectMedia;
 };
 
+export type TimelineSubtitleAppearance = {
+    preset?: "plain" | "outline" | "highlight";
+    fontFamily?: "sans-serif" | "serif";
+    fontSize?: number;
+    color?: "white" | "yellow";
+    position?: "top" | "center" | "bottom";
+};
+
 export type TimelineProject = {
     version: 2;
     tracks: TimelineTrack[];
@@ -124,5 +132,6 @@ export type TimelineProject = {
         fps?: number;
         sampleRate?: number;
         burnSubtitles?: boolean;
+        subtitleStyle?: TimelineSubtitleAppearance;
     };
 };

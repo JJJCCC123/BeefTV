@@ -1,7 +1,7 @@
 import { App, Alert, Button, Dropdown, Select, Skeleton, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { WorkspacePage } from "@/components/layout/workspace-page";
+import { PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { CollectionHeader } from "@/components/layout/collection-header";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -15,6 +15,7 @@ import { SkillMarketInstallConfirmModal, isOfficialBuiltinMarketSkill, type Skil
 import { SkillPublishingPanel } from "./publishing-panel";
 import { MarketFilePreview } from "./market-file-preview";
 import { SkillFileDetails } from "./skill-file-details";
+import { SkillDirectoryFilter } from "./skill-directory-filter";
 import { skillFailureMessage } from "./skill-feedback";
 import { canInstallMarketRelease, isPublicMarketSkillInstalled, marketInstallationState, releaseUnsupportedReasons, requirementLabel } from "./market-copy";
 import { ExternalLink, MoreHorizontal, RefreshCw } from "lucide-react";
@@ -40,6 +41,7 @@ export default function SkillMarketplace() {
     const installing = useRef(false);
     const [local, setLocal] = useState<Skill[]>([]);
     const [query, setQuery] = useState("");
+    const [directory, setDirectory] = useState("");
     const [page, setPage] = useState(1);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
@@ -60,7 +62,7 @@ export default function SkillMarketplace() {
     const [scriptReloadKey, setScriptReloadKey] = useState(0);
     const [scriptSaving, setScriptSaving] = useState(false);
     const reload = useCallback(() => setRevision(n => n + 1), []);
-    const changeTab = (next: string) => { setParams({ tab: next }); setPage(1); setQuery(""); };
+    const changeTab = (next: string) => { setParams({ tab: next }); setPage(1); setQuery(""); setDirectory(""); };
     useEffect(() => {
         let cancelled = false;
         setScriptLoadState("loading");
@@ -118,11 +120,11 @@ export default function SkillMarketplace() {
                     setPublicNotice(notice || (hubRes.status === "rejected" ? "技能市场服务暂不可用，当前展示公共技能目录快照。" : ""));
                     if (clampPage(hubTotal)) setItems(hubItems);
                 })
-                : listSkills({ scope: "mine", page, pageSize: SKILL_PAGE_SIZE, search: query }).then(value => { if (!stale && clampPage(value.totalCount)) setLocal(value.skills); });
+                : listSkills({ scope: "mine", page, pageSize: SKILL_PAGE_SIZE, search: query, directory }).then(value => { if (!stale && clampPage(value.totalCount)) setLocal(value.skills); });
             void work.catch(e => { if (!stale) setError(e.message || "暂时无法读取技能"); }).finally(() => { if (!stale) setLoading(false); });
         }, 200);
         return () => { stale = true; clearTimeout(timer); };
-    }, [tab, page, query, revision]);
+    }, [tab, page, query, directory, revision]);
     useEffect(() => {
         if (tab !== "market") return;
         let stale = false;
@@ -280,6 +282,7 @@ export default function SkillMarketplace() {
                     { key: "import", label: "导入文件", onClick: () => setInstallOpen(true) },
                 ]}
             />
+            {tab === "mine" ? <SkillDirectoryFilter value={directory} onChange={value => { setDirectory(value); setPage(1); }} revision={revision} /> : null}
             <div className="skill-market-content">
             {tab === "market" ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <SegmentedControl size="sm" value={marketSource} onChange={(v) => setMarketSource(v as "all" | "beeftv" | "public")} options={[{ value: "all", label: "全部来源" }, { value: "beeftv", label: "BeefTV 市场" }, { value: "public", label: "公共技能目录" }]} />
@@ -333,6 +336,8 @@ export default function SkillMarketplace() {
                                 { key: "updates", label: "检查更新", onClick: () => { changeTab("market"); setQuery(skill.skillName); } },
                                 { key: "versions", label: "历史版本", onClick: () => void showVersions(skill) },
                                 { key: "fork", label: "创建私人副本", onClick: () => void action(async () => openEditor((await forkSkill(skill.skillId)).skill), "已创建私人副本") },
+                            ] : skill.sourceType === "manager" ? [
+                                { key: "sync", label: "从 Manager 同步", onClick: () => void action(() => syncSkill(skill.skillId), "技能已同步") },
                             ] : skill.sourceType === "builtin" && !skill.isOwner ? [
                                 { key: "fork", label: "创建私人副本", onClick: () => void action(async () => openEditor((await forkSkill(skill.skillId)).skill), "已创建私人副本") },
                             ] : [
@@ -343,10 +348,10 @@ export default function SkillMarketplace() {
                         ] }}><Button type="text" size="small" aria-label={`管理${skill.skillName}`} disabled={busy} icon={<MoreHorizontal className="size-4" />} /></Dropdown>
                     </div>
                 </article>; })}
-                {(tab === "mine" ? total === 0 : visibleMarketItems.length === 0 && visiblePublicItems.length === 0) ? <p className="skill-market-empty">{tab === "mine" ? "还没有技能。可以从市场安装，或导入自己的 SKILL.md。" : "没有找到匹配的技能。"}</p> : null}
+                {(tab === "mine" ? total === 0 : visibleMarketItems.length === 0 && visiblePublicItems.length === 0) ? <p className="skill-market-empty">{tab === "mine" && !query && !directory ? "还没有技能。可以从市场安装，或导入自己的 SKILL.md。" : "没有找到匹配的技能。"}</p> : null}
             </>}
             </div>
-            {!loading && !error && (total > SKILL_PAGE_SIZE || page > 1) ? <nav className="skill-market-pagination" aria-label="技能分页"><Button disabled={page <= 1} onClick={() => setPage(n => n - 1)}>上一页</Button><span>第 {page} / {Math.max(1, Math.ceil(total / SKILL_PAGE_SIZE))} 页 · 共 {total} 项</span><Button disabled={page * SKILL_PAGE_SIZE >= total} onClick={() => setPage(n => n + 1)}>下一页</Button></nav> : null}
+            {!loading && !error ? <PaginationBar current={page} pageSize={SKILL_PAGE_SIZE} total={total} itemLabel="项" pageSizeOptions={[SKILL_PAGE_SIZE]} onChange={setPage} /> : null}
         </>}
         <AppModal flush scrollBody className="skill-release-dialog" wrapClassName="skill-release-wrap" open={Boolean(release)} title={release?.name || "技能详情"} onCancel={() => { setRelease(null); setParams({ tab: "market" }); }} footer={<Button type="primary" loading={busy} disabled={!canInstallMarketRelease({ busy, installedLoading, installedError, installation: releaseInstallation, unsupportedReasons: releaseUnsupported })} onClick={() => { if (release) requestInstall(release, true); }}>{releaseInstallation === "installed" ? "已安装" : releaseInstallation === "update" ? "更新此版本" : "安装此版本"}</Button>} width="min(760px, calc(100vw - 32px))">
             {release ? <div className="skill-market-preview" tabIndex={0} role="region" aria-label="技能详情内容">
@@ -420,10 +425,10 @@ export default function SkillMarketplace() {
             onSync={(skill) => void action(async () => {
                 const res = await syncSkill(skill.skillId);
                 setDetail(res.skill);
-            }, "已同步最新 GitHub 提交", "GitHub 技能同步失败")}
+            }, "已同步技能源的最新内容", "技能同步失败")}
         />
         <SkillEditorDrawer open={editorOpen} skill={edit} onClose={() => setEditorOpen(false)} onSaved={() => { setEditorOpen(false); changeTab("mine"); reload(); }} />
-        <SkillInstallModal open={installOpen} onClose={() => setInstallOpen(false)} onManualCreate={() => { setInstallOpen(false); openEditor(); }} onInstalled={() => { setInstallOpen(false); changeTab("mine"); reload(); }} />
+        <SkillInstallModal open={installOpen} onClose={() => setInstallOpen(false)} onManualCreate={() => { setInstallOpen(false); openEditor(); }} onSynced={reload} onInstalled={() => { setInstallOpen(false); changeTab("mine"); reload(); }} />
         <SkillMarketInstallConfirmModal
             open={Boolean(pendingInstall)}
             request={pendingInstall?.request ?? null}

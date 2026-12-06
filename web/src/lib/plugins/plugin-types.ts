@@ -390,6 +390,7 @@ export type PluginCanvasAddNodeMenuContribution = PluginCanvasAddNodeMenuBase &
     );
 
 export type CanvasToolContext = {
+    document?: { id: string; sourceDirectory?: string; nodes: CanvasNodeData[]; connections: import("@/types/canvas").CanvasConnection[] };
     projectId?: string;
     canvasId?: string;
     selectedNodeIds: string[];
@@ -446,6 +447,7 @@ export type PluginCanvasSidePanelProps = {
     projectId?: string;
     canvasId?: string;
     selectedNodeIds: string[];
+    request?: { id: string; data: unknown };
 };
 
 export type PluginCanvasSidePanelContribution = {
@@ -457,6 +459,7 @@ export type PluginCanvasSidePanelContribution = {
 };
 
 export type PluginPromptActionProps = {
+    canvasId?: string;
     nodeId: string;
     nodeType: "image" | "video" | "audio" | "text";
     prompt: string;
@@ -473,7 +476,18 @@ export type PluginPromptActionContribution = {
     icon?: ReactNode;
     order?: number;
     nodeTypes?: Array<"image" | "video" | "audio" | "text">;
+    placement?: "header" | "model-picker";
+    description?: string;
     optimizer?: PromptOptimizerProvider;
+    modelLabel?: (value: string) => string | undefined;
+    /** External providers open their own configuration without inventing a native model channel. */
+    modelProvider?: {
+        label: string;
+        matches: (value: string) => boolean;
+        onSelect: (ctx: PluginPromptActionProps) => void;
+    };
+    /** Return true when the plugin owns and persists this node's model selection. */
+    onModelSelect?: (ctx: PluginPromptActionProps, model: string) => boolean;
     onClick?: (ctx: PluginPromptActionProps) => void | Promise<void>;
     component?: ComponentType<PluginPromptActionProps>;
 };
@@ -631,6 +645,7 @@ export type PluginCenterSectionContribution = {
 };
 
 export type PluginSlotMap = {
+    "canvas.nodeExecutor": import("./node-executor-types").PluginCanvasNodeExecutorContribution;
     "canvas.node": PluginCanvasNodeSlotContribution;
     "canvas.addNodeMenu": PluginCanvasAddNodeMenuContribution;
     "canvas.toolbar.main": CanvasToolDescriptor;

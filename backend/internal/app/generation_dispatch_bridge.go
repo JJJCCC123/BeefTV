@@ -13,7 +13,7 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 	return generation.RunImageTask(ctx, input)
 }
 func imageDataURLs(payload imageResponse) ([]map[string]string, error) {
-	return generation.ImageDataURLs(payload)
+	return generation.ImageDataURLs(payload, "")
 }
 func runTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	return generation.RunTextTask(ctx, input)

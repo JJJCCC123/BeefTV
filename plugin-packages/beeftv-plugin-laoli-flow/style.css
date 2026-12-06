@@ -1,0 +1,67 @@
+/* 来源选择消费工作区与 Dock token；模式面板沿用宿主 Ant Design 明暗主题。 */
+.laoli-entry { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: 6px; pointer-events: auto; color: var(--user-ink); }
+.laoli-entry .laoli-entry-trigger { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--dock-border, var(--user-border)); border-radius: var(--r-lg); background: var(--dock-surface, var(--user-surface)); color: var(--user-ink); font-family: inherit; font-size: 13px; font-weight: 550; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.laoli-entry .laoli-entry-trigger:focus-visible { outline: 2px solid var(--user-action-bg); outline-offset: 2px; }
+.laoli-entry .laoli-entry-trigger:disabled { cursor: wait; }
+.laoli-entry .laoli-entry-trigger[aria-disabled="true"] { cursor: default; }
+.laoli-entry-panel { width: min(520px, calc(100vw - 64px)); color: var(--user-ink); }
+.laoli-entry-panel header { margin-block-end: 12px; }
+.laoli-entry-panel header strong { font-size: 16px; font-weight: 500; line-height: 22px; }
+.laoli-entry-panel .laoli-entry-modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.laoli-entry-panel .laoli-entry-modes button { min-height: 40px; padding: 8px; border: 1px solid var(--user-border); border-radius: var(--r-md); background: var(--user-surface); color: var(--user-ink); font-family: inherit; font-size: 13px; font-weight: 550; line-height: 20px; cursor: pointer; }
+.laoli-entry-panel .laoli-entry-modes button[aria-pressed="true"] { border-color: var(--user-ink-muted); background: color-mix(in srgb, var(--user-ink) 8%, var(--user-surface)); }
+.laoli-entry-panel .laoli-entry-modes button:focus-visible { outline: 2px solid var(--user-action-bg); outline-offset: 2px; }
+.laoli-entry-panel .laoli-entry-modes button:disabled { cursor: wait; }
+.laoli-entry-panel .laoli-entry-error { margin: 12px 0 0; color: var(--status-error); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.laoli-mode-popover .ant-popover-inner { padding: 0; background: transparent; box-shadow: none; }
+.laoli-workflow { box-sizing: border-box; width: min(1100px, calc(100vw - 32px)); max-height: calc(100dvh - 120px); overflow-y: auto; padding: 12px; color: var(--user-ink); background: var(--user-surface); border: 1px solid var(--user-border); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); font: 13px/20px var(--font-sans, system-ui); }
+.laoli-workflow header, .laoli-workflow nav, .laoli-workflow-selection, .laoli-workflow-waiting { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.laoli-workflow header { margin-bottom: 8px; }
+.laoli-workflow header strong { font-size: 16px; line-height: 22px; font-weight: 500; }
+.laoli-workflow header > span { flex: 1; }
+.laoli-workflow button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 9px; min-height: 30px; background: var(--user-surface); color: var(--user-ink); border: 1px solid var(--user-border); border-radius: var(--r-md); font: inherit; font-weight: 550; white-space: nowrap; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.laoli-workflow button:disabled { opacity: .5; cursor: default; }
+.laoli-workflow button:not(:disabled):hover { background: var(--user-surface-hover, var(--user-surface)); border-color: var(--user-ink-muted); }
+.laoli-workflow button:focus-visible { outline: 2px solid var(--user-action-bg); outline-offset: 2px; }
+.laoli-workflow button[aria-pressed="true"] { background: color-mix(in srgb, var(--status-warning) 14%, var(--user-surface)); border-color: var(--status-warning); }
+.laoli-workflow .laoli-start, .laoli-workflow .laoli-start:not(:disabled):hover { color: var(--user-action-foreground); background: var(--user-action-bg); }
+.laoli-workflow nav { padding-bottom: 10px; border-bottom: 1px solid var(--user-border); }
+.laoli-workflow nav button { font-size: 12px; line-height: 18px; }
+.laoli-navigation { display: grid; gap: 10px; padding-top: 10px; }
+.laoli-navigation-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.laoli-navigation-label { flex: 0 0 28px; color: var(--user-ink-muted); font-size: 12px; line-height: 18px; }
+.laoli-navigation-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.laoli-navigation-steps li { display: flex; align-items: center; gap: 6px; }
+.laoli-navigation-steps li + li::before { content: '›'; color: var(--user-ink-muted); }
+.laoli-navigation-step i { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--user-ink-soft); }
+.laoli-navigation-step small { font-size: 12px; line-height: 18px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.laoli-navigation-step[data-state="running"] i, .laoli-navigation-step[data-state="retrying"] i, .laoli-navigation-step[data-state="succeeded"] i { background: var(--status-success); }
+.laoli-navigation-step[data-state="failed"] i { background: var(--status-error); }
+.laoli-navigation-step[data-state="waiting"] i { background: var(--status-warning); }
+.laoli-navigation-step[data-state="preview"] i, .laoli-navigation-step[data-state="missing"] i { box-sizing: border-box; background: transparent; border: 1px solid var(--user-ink-muted); }
+.laoli-navigation-production { display: flex; align-items: center; gap: 12px; }
+.laoli-navigation-branches { display: grid; flex: 1; gap: 8px; min-width: 0; padding-inline-end: 12px; border-inline-end: 1px solid var(--user-border); }
+.laoli-navigation-join { display: flex; align-items: center; gap: 8px; }
+.laoli-navigation-join::before { content: '→'; color: var(--user-ink-muted); }
+.laoli-navigation-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--user-ink-muted); font-size: 12px; line-height: 18px; }
+.laoli-navigation-status > span { color: var(--user-ink); }
+.laoli-workflow-selection, .laoli-workflow-waiting { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--user-border); }
+.laoli-workflow-selection-model { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--user-ink-muted); font-size: 12px; line-height: 18px; }
+.laoli-workflow-selection [role="alert"] { flex-basis: 100%; margin: 0; }
+.laoli-workflow [role="alert"], .laoli-workflow-form [role="alert"] { color: var(--status-error); overflow-wrap: anywhere; }
+.laoli-workflow-form { display: grid; gap: 12px; color: var(--user-ink); }
+.laoli-workflow-form label { display: grid; gap: 4px; font: 12px/18px var(--font-sans, system-ui); font-weight: 500; }
+.laoli-workflow-form input, .laoli-workflow-form select, .laoli-workflow-form textarea { width: 100%; padding: 8px; border: 1px solid var(--user-border); border-radius: var(--r-md); color: var(--user-ink); background: var(--user-surface); font: 13px/20px var(--font-sans, system-ui); }
+.laoli-workflow-form pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/24px var(--font-sans, system-ui); margin: 0; }
+.laoli-workflow-form .laoli-setup-resolved { color: var(--user-ink-muted); font-size: 12px; line-height: 18px; font-weight: 400; overflow-wrap: anywhere; }
+.laoli-review-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.laoli-review-images figure { margin: 0; }
+.laoli-review-images img { width: 100%; height: auto; object-fit: contain; }
+@media (max-width: 480px) { .laoli-entry-panel .laoli-entry-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .laoli-navigation-production { align-items: stretch; flex-direction: column; gap: 8px; }
+  .laoli-navigation-branches { padding-inline-end: 0; border-inline-end: 0; }
+  .laoli-navigation-join { padding-inline-start: 38px; }
+  .laoli-navigation-join::before { content: '↳'; }
+}
+@media (prefers-reduced-motion: reduce) { .laoli-workflow button { transition: none; } }

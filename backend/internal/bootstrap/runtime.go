@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"infinite-canvas/backend/internal/assistantruntime"
 	"infinite-canvas/backend/internal/beeftv"
 	"infinite-canvas/backend/internal/buildinfo"
+	"infinite-canvas/backend/internal/codexchat"
 	"infinite-canvas/backend/internal/conversation"
 	"infinite-canvas/backend/internal/database"
 	"infinite-canvas/backend/internal/depthcapture"
@@ -32,9 +34,11 @@ import (
 	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/operations"
 	"infinite-canvas/backend/internal/pluginhost"
+	"infinite-canvas/backend/internal/pluginruntime"
 	"infinite-canvas/backend/internal/plugins"
 	"infinite-canvas/backend/internal/repository"
 	"infinite-canvas/backend/internal/runtimeinfo"
+	"infinite-canvas/backend/internal/skills"
 	httptransport "infinite-canvas/backend/internal/transport/http"
 	"infinite-canvas/backend/internal/workspace"
 
@@ -57,6 +61,9 @@ type Runtime struct {
 	uiBootstrapToken     string
 	beefTV               *beeftv.Service
 	assistantHost        *assistantruntime.Host
+	codexChat            *codexchat.Service
+	workBuddyChat        *codexchat.Service
+	redrawRuntime        *pluginruntime.Host
 	assistantStartMu     sync.Mutex
 	assistantStartCancel context.CancelFunc
 	assistantStartDone   chan struct{}
@@ -228,6 +235,16 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		_ = agentconnect.RetryStaleOneClickCredentials(agentops.NewClientRegistry(svc.DataDir()), svc.DataDir())
 	}
 	assistantHost := assistantruntime.New(assistantruntime.OptionsFromService(svc))
+	codexChat := codexchat.New(cfg.DataDir, svc.SkillsDomain().ManagerSkillPath)
+	workBuddyChat := codexchat.NewWorkBuddy(cfg.DataDir, svc.SkillsDomain().ManagerSkillPath)
+	redrawEntry, available := plugins.BundledWorkflowDir("beeftv-plugin-redraw-flow")
+	if available {
+		redrawEntry = filepath.Join(redrawEntry, "runner.mjs")
+	}
+	redrawRuntime := pluginruntime.New(svc.CanvasService(), svc.SkillsDomain(), cfg.DataDir, skills.BundledNodePath(), redrawEntry)
+	configureLocalChatSchedules(repo, owner.ID, codexChat, workBuddyChat)
+	codexChat.ConfigureFolderFlows(repo, owner.ID, taskService.Get)
+	svc.SkillsDomain().StartManagerSync(owner.ID)
 	svc.SetAssistantContinuationSubmitter(canvasHandler.AssistantContinuationSubmitter(svc, assistantHost))
 	api := router.Group("/api")
 	status := newSystemStatus(db, svc, true)
@@ -242,6 +259,9 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		Generation:         localRoot.Generation,
 		BeefTV:             beefTVConnection,
 		AssistantHost:      assistantHost,
+		CodexChat:          codexChat,
+		WorkBuddyChat:      workBuddyChat,
+		RedrawRuntime:      redrawRuntime,
 		Conversations:      conversation.New(conversation.NewStore(repo)),
 		TextReplay:         svc.TextReplay(),
 		Appearance:         svc.AppearanceDomain(),
@@ -355,6 +375,9 @@ func Open(_ context.Context, raw Config) (result *Runtime, openErr error) {
 		uiBootstrapToken: uiBootstrapToken,
 		beefTV:           beefTVConnection,
 		assistantHost:    assistantHost,
+		codexChat:        codexChat,
+		workBuddyChat:    workBuddyChat,
+		redrawRuntime:    redrawRuntime,
 		serveErr:         make(chan error, 1),
 	}
 	return rt, nil
@@ -506,6 +529,12 @@ func (r *Runtime) Start() error {
 		_ = r.beefTV.Recover(context.Background())
 	}
 	r.status.markStarted()
+	if r.codexChat != nil {
+		r.codexChat.StartSchedules()
+	}
+	if r.workBuddyChat != nil {
+		r.workBuddyChat.StartSchedules()
+	}
 	return nil
 }
 
@@ -574,6 +603,15 @@ func (r *Runtime) Close(ctx context.Context) error {
 	}
 	r.closeOnce.Do(func() {
 		r.closed.Store(true)
+		if r.redrawRuntime != nil {
+			r.redrawRuntime.Close()
+		}
+		if r.codexChat != nil {
+			r.codexChat.Close()
+		}
+		if r.workBuddyChat != nil {
+			r.workBuddyChat.Close()
+		}
 		r.status.beginDrain()
 		var failures []error
 		if err := r.stopAssistantStartup(ctx); err != nil {

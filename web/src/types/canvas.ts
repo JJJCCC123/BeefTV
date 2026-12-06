@@ -236,6 +236,7 @@ export type CanvasImageHistoryItem = {
 };
 
 export type CanvasNodeMetadata = {
+    generationExecutor?: import("@/lib/plugins/node-executor-types").CanvasNodeExecutorBinding;
     /** Deterministic canvas processing recipe, without runtime state or credentials. */
     workflowOperation?: { id: string; version: number; config: Record<string, string | number | boolean>; inputs: Array<{ nodeId: string; port: string; order?: number }> };
     reusableWorkflow?: {
@@ -424,6 +425,8 @@ export type CanvasNodeMetadata = {
     taskOutcomeSource?: "local";
     generationFailure?: import("@/lib/canvas/canvas-node-failure-state").CanvasFailureRecord;
     taskClientOperationId?: string;
+    /** Explicitly cleared media must reject old task results until a new generation starts. */
+    generationDetached?: boolean;
     taskOutputIndex?: number;
     generationSubmissionState?: "submitting" | "unknown" | "accepted" | "rejected";
     taskClientOperationInput?: string;

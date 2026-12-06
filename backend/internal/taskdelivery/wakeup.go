@@ -50,7 +50,28 @@ func (w *RecoveryWakeup) RunSplitLoops(
 		}
 		step()
 	}
-	run(fastStep)
+	// Keep provider polling responsive while the delivery loop is waiting on
+	// network I/O. Both loops stay serial within themselves and stop together.
+	var fastLoop sync.WaitGroup
+	if fastStep != nil {
+		fastLoop.Go(func() {
+			run(fastStep)
+			if fastInterval <= 0 {
+				return
+			}
+			ticker := time.NewTicker(fastInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					run(fastStep)
+				}
+			}
+		})
+	}
+	defer fastLoop.Wait()
 	run(slowStep)
 	if slowInterval <= 0 {
 		slowInterval = GenerationDeliveryRecoveryInterval
@@ -59,20 +80,12 @@ func (w *RecoveryWakeup) RunSplitLoops(
 	slowTicker := time.NewTicker(slowInterval)
 	defer slowTicker.Stop()
 
-	var fastC <-chan time.Time
-	if fastStep != nil && fastInterval > 0 {
-		fastTicker := time.NewTicker(fastInterval)
-		defer fastTicker.Stop()
-		fastC = fastTicker.C
-	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ch:
 			run(slowStep)
-		case <-fastC:
-			run(fastStep)
 		case <-slowTicker.C:
 			run(slowStep)
 		}

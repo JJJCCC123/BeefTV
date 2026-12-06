@@ -72,6 +72,7 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.taskOutputIndex;
     delete next.generationOutputNodeIds;
     delete next.taskClientOperationId;
+    delete next.generationDetached;
     delete next.generationSubmissionState;
     delete next.retryOf;
     delete next.attemptGroupId;

@@ -57,10 +57,11 @@ func ChannelSlotFailureDetails(err error) (string, string) {
 }
 
 type Coordinator struct {
-	instanceID string
-	localMu    sync.Mutex
-	localRate  map[string]localRateEntry
-	localSlots map[string]map[string]time.Time
+	instanceID       string
+	localMu          sync.Mutex
+	localRate        map[string]localRateEntry
+	localSlots       map[string]map[string]time.Time
+	nextSubmissionAt time.Time
 }
 
 // NewLocalCoordinator deliberately ignores REDIS_URL. Desktop runs as a

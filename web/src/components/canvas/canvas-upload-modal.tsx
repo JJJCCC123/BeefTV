@@ -12,12 +12,13 @@ import { CANVAS_UPLOAD_ACCEPT, isTextUploadFile, uploadNodeType } from "@/lib/ca
 
 type CanvasUploadModalProps = {
     open: boolean;
+    mediaKind?: "image" | "audio";
     onClose: () => void;
     onUpload: (files: File[]) => Promise<boolean>;
     onImportUrl: (url: string,kind: "image" | "video" | "audio") => Promise<boolean>;
 };
 
-export function CanvasUploadModal({ open, onClose, onUpload, onImportUrl }: CanvasUploadModalProps) {
+export function CanvasUploadModal({ open, mediaKind, onClose, onUpload, onImportUrl }: CanvasUploadModalProps) {
     const { message } = App.useApp();
     const [fileList, setFileList] = useState<UploadFile[]>([]);
     const [uploading, setUploading] = useState(false);
@@ -32,13 +33,14 @@ export function CanvasUploadModal({ open, onClose, onUpload, onImportUrl }: Canv
     };
 
     useEffect(() => {
+        if (open) setKind(mediaKind || "image");
         if (!open) {
             setFileList([]);
             setUploading(false);
             setUrl("");
             setKind("image");
         }
-    }, [open]);
+    }, [open, mediaKind]);
 
     const submit = async () => {
         const files = fileList.flatMap((item) => item.originFileObj ? [item.originFileObj] : []);
@@ -68,18 +70,18 @@ export function CanvasUploadModal({ open, onClose, onUpload, onImportUrl }: Canv
             onCancel={onClose}
             flush
         >
-            <div className="flex min-h-96 flex-col overflow-hidden">
+            <div className="flex min-h-96 max-h-[calc(100dvh-48px)] flex-col overflow-hidden">
                 <header className="flex h-14 shrink-0 items-center justify-between border-b border-border py-0 pl-5 pr-12">
                     <div className="min-w-0">
                         <div role="heading" aria-level={2} className="text-sm font-semibold leading-5">添加素材</div>
-                        <div className="mt-0.5 text-[var(--fs-label)] leading-4 text-foreground/60">导入本地文件或在线素材</div>
+                        <div className="mt-0.5 text-xs leading-4 text-[var(--user-ink-muted)]">{mediaKind ? `${mediaKind === "image" ? "人物图片" : "角色音色"}添加后自动连线；文件名作为角色名，可在画布重命名，别名用逗号分隔` : "导入本地文件或在线素材"}</div>
                     </div>
                     <span className="shrink-0 text-[var(--fs-label)] text-foreground/45">已选 {fileList.length} 项</span>
                 </header>
 
                 <section className="min-h-0 flex-1 overflow-y-auto p-4">
                     <Upload.Dragger
-                        accept={CANVAS_UPLOAD_ACCEPT}
+                        accept={mediaKind ? `${mediaKind}/*` : CANVAS_UPLOAD_ACCEPT}
                         multiple
                         disabled={uploading}
                         fileList={fileList}
@@ -134,10 +136,10 @@ export function CanvasUploadModal({ open, onClose, onUpload, onImportUrl }: Canv
                     ) : null}
                 </section>
 
-                <section className="space-y-3 border-t border-border p-4" data-canvas-no-zoom>
+                <section className="shrink-0 space-y-3 border-t border-border p-4" data-canvas-no-zoom>
                     <label className="block text-sm" htmlFor="canvas-media-url">在线素材地址</label>
                     <div className="flex min-w-0 flex-wrap gap-2">
-                        <Select ariaLabel="素材类型" value={kind} options={[{value:"image",label:"图片"},{value:"video",label:"视频"},{value:"audio",label:"音频"}]} onChange={value=>setKind(value === "video" ? "video" : value === "audio" ? "audio" : "image")} />
+                        <Select ariaLabel="素材类型" value={kind} disabled={Boolean(mediaKind)} options={[{value:"image",label:"图片"},{value:"video",label:"视频"},{value:"audio",label:"音频"}]} onChange={value=>setKind(value === "video" ? "video" : value === "audio" ? "audio" : "image")} />
                         <Input id="canvas-media-url" className="min-w-0 flex-1" value={url} onChange={event=>setUrl(event.target.value)} placeholder="https://…" disabled={uploading} autoComplete="off"/>
                         <Button onClick={()=>void submitUrl()} disabled={!isReferenceHTTPSLink(url)} loading={uploading}>添加链接</Button>
                     </div>

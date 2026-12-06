@@ -21,6 +21,7 @@ import { CanvasAssistantComposer } from "./canvas-assistant-composer";
 import { CanvasAssistantReply, CanvasAssistantTurnView, CanvasAssistantUserMessage } from "./canvas-assistant-turn";
 import { AssistantReasoning } from "@/components/ai/message-reasoning";
 import { usePluginSlot } from "@/lib/plugins/slot-registry";
+import { useCanvasSidePanelRequest } from "@/lib/canvas/canvas-side-panel-request";
 import { ASSISTANT_LIVE_TURN_KEY, ASSISTANT_MAX_WIDTH, ASSISTANT_MIN_WIDTH, type CanvasAssistantController } from "./use-canvas-assistant";
 import { isAssistantProviderUnreadyReason } from "./canvas-assistant-recovery";
 import "./canvas-assistant-sidebar.css";
@@ -240,7 +241,10 @@ export function CanvasAssistantSidebar(props: Props) {
         : [{ key: "empty", label: "还没有别的对话", disabled: true }];
 
     const sidePanelEntries = usePluginSlot("canvas.sidePanel");
-    const [activeSidePanelId, setActiveSidePanelId] = useState<string>("assistant");
+    const pendingPanelRequest = useCanvasSidePanelRequest(state => state.request);
+    const panelRequest = pendingPanelRequest?.canvasId === assistant.canvasId ? pendingPanelRequest : null;
+    const [activeSidePanelId, setActiveSidePanelId] = useState<string>(() => panelRequest?.panelId || "local-codex-chat");
+    useEffect(() => { if (panelRequest) setActiveSidePanelId(panelRequest.panelId); }, [panelRequest]);
     const activePluginPanel = sidePanelEntries.find((entry) => entry.payload.id === activeSidePanelId);
     const ActivePluginPanelComp = activePluginPanel?.payload.component;
 
@@ -250,7 +254,7 @@ export function CanvasAssistantSidebar(props: Props) {
         <div className="canvas-assistant-panel" data-canvas-no-zoom>
             <header className="canvas-assistant-header" data-streaming={assistant.streaming ? "true" : undefined}>
                 <div className="canvas-assistant-heading">
-                    <h2>BeefTV Agent</h2>
+                    <h2>{activeSidePanelId === "local-codex-chat" ? "Codex 对话" : "创作助手"}</h2>
                     {assistant.streaming ? (
                         <span className="canvas-assistant-live-badge" aria-hidden="true">
                             <span className="canvas-assistant-live-dot" />
@@ -258,7 +262,7 @@ export function CanvasAssistantSidebar(props: Props) {
                         </span>
                     ) : null}
                 </div>
-                <div className="canvas-assistant-header-group">
+                {!activePluginPanel ? <div className="canvas-assistant-header-group">
                     <Tooltip title="项目创作设定集（角色、画风与禁忌，助手与外部工具共用）">
                         <button
                             type="button"
@@ -276,9 +280,10 @@ export function CanvasAssistantSidebar(props: Props) {
                             <span className="canvas-assistant-header-pill-label">技能</span>
                         </Link>
                     </Tooltip>
-                </div>
+                </div> : null}
                 <span className="canvas-assistant-header-divider" aria-hidden="true" />
                 <div className="canvas-assistant-header-group">
+                    {!activePluginPanel ? <>
                     <Tooltip title="新对话">
                         <button
                             type="button"
@@ -310,6 +315,7 @@ export function CanvasAssistantSidebar(props: Props) {
                             </button>
                         </Tooltip>
                     </Dropdown>
+                    </> : null}
                     <Tooltip title="关闭 Agent">
                         <button
                             type="button"
@@ -347,8 +353,8 @@ export function CanvasAssistantSidebar(props: Props) {
             ) : null}
 
             {ActivePluginPanelComp ? (
-                <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                    <ActivePluginPanelComp canvasId={assistant.canvasId ?? undefined} selectedNodeIds={selectedNodeIds} />
+                <div className="min-h-0 flex-1 overflow-hidden p-3">
+                    <ActivePluginPanelComp canvasId={assistant.canvasId ?? undefined} selectedNodeIds={selectedNodeIds} request={panelRequest?.panelId === activeSidePanelId ? panelRequest : undefined} />
                 </div>
             ) : (
                 <>
@@ -523,7 +529,7 @@ export function CanvasAssistantSidebar(props: Props) {
                     {referencePickerOpen && inputReady ? <div className="canvas-assistant-picker" aria-label="画布参考素材">{mediaReferences.length ? mediaReferences.map(reference => <button type="button" key={reference.id} onClick={() => { try { if (attachmentCount.current >= 16) throw new Error("一次最多添加 16 个文件或素材"); const item = attachmentFromCanvasReference(reference); attachmentCount.current++; setAttachments(items => [...items, item]); setReferencePickerOpen(false); } catch (error) { setInputError(error instanceof Error ? error.message : "无法添加素材"); } }}>{reference.title || reference.label}</button>) : <span className="canvas-assistant-meta">当前画布暂无可用素材</span>}</div> : null}
                 </>}
             />
-            <SkillInstallModal open={skillInstallOpen} onClose={() => setSkillInstallOpen(false)} onInstalled={skill => {
+            <SkillInstallModal open={skillInstallOpen} onClose={() => setSkillInstallOpen(false)} onSynced={() => void loadSkills()} onInstalled={skill => {
                 if (skillInstallGeneration !== inputGeneration.current) return;
                 setSkillInstallOpen(false);
                 if (!skill.versionId || !/^[a-f0-9]{64}$/i.test(skill.contentHash)) {

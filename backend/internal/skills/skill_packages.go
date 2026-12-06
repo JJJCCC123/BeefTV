@@ -112,7 +112,7 @@ func (s *Service) EnsureSkillPackages() error {
 	for index := range skills {
 		skill := &skills[index]
 		// 插件技能的文件在插件目录里，由同步负责。这里手上只有 SKILL.md，重建会丢掉其余文件。
-		if skill.SourceType == skillSourceTypePlugin {
+		if skill.SourceType == skillSourceTypePlugin || skill.SourceType == skillSourceTypeManager {
 			continue
 		}
 		var extraFiles map[string][]byte
@@ -254,6 +254,9 @@ func (s *Service) SyncGitHubSkill(userID string, skillID string) (*SkillItem, er
 	skill, err := s.ownedSkill(userID, skillID)
 	if err != nil {
 		return nil, err
+	}
+	if skill.SourceType == skillSourceTypeManager {
+		return s.SyncManagerSkill(userID, skillID)
 	}
 	if skill.SourceType != "github" {
 		return nil, kernel.BadAuthRequest("只有 GitHub 技能可以同步")

@@ -9,6 +9,10 @@ import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 export type CanvasNodeActionContextValue = {
     pageUi?: CanvasPageUiStoreHook;
     upload?: (node: CanvasNodeData) => void;
+    openMediaImport?: (options: {
+        kind: "image" | "audio";
+        onImported: (nodeIds: string[]) => Promise<void>;
+    }) => void;
     download?: (node: CanvasNodeData) => void;
     duplicate?: (node: CanvasNodeData) => void;
     deleteNode?: (node: CanvasNodeData) => void;

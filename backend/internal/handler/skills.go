@@ -22,6 +22,7 @@ type skillSyncs interface {
 // RegisterDesktopSkillRoutes registers local, market, and GitHub skill routes
 // for the desktop workspace API.
 func RegisterDesktopSkillRoutes(r *gin.RouterGroup, owners workspaceOwners, domain *skills.Service) {
+	registerSkillsManagerRoutes(r, owners, domain)
 	registerSkillMarketRoutes(r, owners, domain)
 	registerSkillRoutes(r, owners, domain, domain, true)
 }
@@ -99,6 +100,7 @@ func registerSkillRoutes(r *gin.RouterGroup, owners workspaceOwners, skillsDomai
 		result, err := skillsDomain.Skills(user.ID, skills.SkillListRequest{
 			Page: page, PageSize: pageSize, Scope: c.DefaultQuery("scope", "public"),
 			Search: c.Query("search"), Tag: c.Query("tag"), Sort: c.DefaultQuery("sort", "popular"),
+			Directory: c.Query("directory"),
 		})
 		if err != nil {
 			failService(c, err)

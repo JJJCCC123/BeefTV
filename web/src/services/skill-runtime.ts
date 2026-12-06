@@ -12,15 +12,14 @@ export type SkillRuntimeDelivery = "linked-context";
 type SkillRuntimeProfileConfig = {
     delivery: SkillRuntimeDelivery;
     maxSkills: number;
-    maxContextChars: number;
     maxLinkedFilesPerSkill: number;
 };
 
 export const SKILL_RUNTIME_PROFILES: Record<SkillRuntimeProfile, SkillRuntimeProfileConfig> = {
-    canvas: { delivery: "linked-context", maxSkills: 4, maxContextChars: 32_000, maxLinkedFilesPerSkill: 3 },
-    creation: { delivery: "linked-context", maxSkills: 4, maxContextChars: 32_000, maxLinkedFilesPerSkill: 3 },
-    shortDrama: { delivery: "linked-context", maxSkills: 4, maxContextChars: 32_000, maxLinkedFilesPerSkill: 3 },
-    director: { delivery: "linked-context", maxSkills: 4, maxContextChars: 32_000, maxLinkedFilesPerSkill: 3 },
+    canvas: { delivery: "linked-context", maxSkills: 4, maxLinkedFilesPerSkill: 3 },
+    creation: { delivery: "linked-context", maxSkills: 4, maxLinkedFilesPerSkill: 3 },
+    shortDrama: { delivery: "linked-context", maxSkills: 4, maxLinkedFilesPerSkill: 3 },
+    director: { delivery: "linked-context", maxSkills: 4, maxLinkedFilesPerSkill: 3 },
 };
 
 export type SkillRuntimeVersion = {
@@ -160,8 +159,7 @@ export const skillRuntime = createSkillRuntime();
 async function prepareLinkedContext(input: PreparedSkillInput, dependencies: SkillRuntimeDependencies): Promise<LinkedSkillRuntimeResult> {
     if (!input.selectedSkills.length) return linkedResult(input.prompt, [], EMPTY_PROVENANCE);
 
-    const perSkillBudget = Math.max(1, Math.floor(input.config.maxContextChars / input.selectedSkills.length));
-    const loaded = await Promise.all(input.selectedSkills.map((skill) => loadLinkedSkill(skill, input.prompt, perSkillBudget, input.config.maxLinkedFilesPerSkill, dependencies)));
+    const loaded = await Promise.all(input.selectedSkills.map((skill) => loadLinkedSkill(skill, input.prompt, input.config.maxLinkedFilesPerSkill, dependencies)));
     const contexts = loaded.map((item) => renderLinkedSkillContext(item.skill, item.files));
     const provenance = provenanceFromLoaded(loaded);
     const prompt = [
@@ -172,27 +170,22 @@ async function prepareLinkedContext(input: PreparedSkillInput, dependencies: Ski
     return linkedResult(prompt, input.selectedSkills, provenance);
 }
 
-async function loadLinkedSkill(skill: Skill, prompt: string, budget: number, maxLinkedFiles: number, dependencies: SkillRuntimeDependencies) {
+async function loadLinkedSkill(skill: Skill, prompt: string, maxLinkedFiles: number, dependencies: SkillRuntimeDependencies) {
     const [entryResult, fileList] = await Promise.all([dependencies.getFile(skill.skillId, "SKILL.md"), dependencies.listFiles(skill.skillId)]);
     if (entryResult.file.binary) throw new Error(`技能「${skill.skillName}」的 SKILL.md 不是文本文件`);
 
-    let remaining = budget;
-    const entryContent = boundedText(entryResult.file.content, remaining);
-    remaining -= entryContent.length;
-    const files = [{ path: "SKILL.md", content: entryContent, sha256: entryResult.file.file.sha256 }];
-    if (remaining <= 0 || maxLinkedFiles <= 0) return { skill, files };
+    const files = [{ path: "SKILL.md", content: entryResult.file.content, sha256: entryResult.file.file.sha256 }];
+    if (maxLinkedFiles <= 0) return { skill, files };
 
     const candidates = linkedFileCandidates(entryResult.file.content, fileList.files, prompt).slice(0, maxLinkedFiles);
     const linkedFiles = await Promise.all(candidates.map((candidate) => dependencies.getFile(skill.skillId, candidate.path)));
     for (let index = 0; index < candidates.length; index += 1) {
-        if (remaining <= 0) break;
         const candidate = candidates[index];
         const result = linkedFiles[index];
         if (result.file.binary) continue;
-        const content = boundedText(result.file.content, remaining);
+        const content = result.file.content;
         if (!content) continue;
         files.push({ path: candidate.path, content, sha256: result.file.file.sha256 });
-        remaining -= content.length;
     }
     return { skill, files };
 }
@@ -234,13 +227,6 @@ function searchTerms(value: string) {
     const chinese = Array.from(normalized.replace(/[^\p{Script=Han}]/gu, ""));
     for (let index = 0; index < chinese.length - 1; index += 1) terms.add(`${chinese[index]}${chinese[index + 1]}`);
     return terms;
-}
-
-function boundedText(value: string, maxChars: number) {
-    if (maxChars <= 0) return "";
-    if (value.length <= maxChars) return value;
-    const suffix = "\n\n（文件内容超过本轮技能上下文预算，已在此处截断。）";
-    return `${value.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`;
 }
 
 function renderLinkedSkillContext(skill: Skill, files: Array<{ path: string; content: string }>) {

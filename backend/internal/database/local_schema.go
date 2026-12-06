@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 32
+const CurrentSchemaVersion int64 = 34
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -62,6 +62,8 @@ func LocalModels() []any {
 		&model.AssistantContinuation{},
 		&model.AssistantSkillContext{}, &model.AssistantSkillContextMutation{},
 		&model.CreationConversation{},
+		&model.LocalChatSchedule{},
+		&model.FolderFlow{},
 		&model.CanvasLibraryFolder{}, &model.CanvasDrawing{},
 		&model.CanvasWorkflow{}, &model.CanvasWorkflowRun{}, &model.CanvasWorkflowResource{}, &model.CanvasWorkflowRevision{},
 		&model.PromptTemplate{}, &model.UserPromptCustomization{},
@@ -207,6 +209,8 @@ func canonicalLocalMigrations() []localMigration {
 			).Error
 		}},
 		{version: 32, name: "assistant-referenced-resources", apply: migrateAssistantReferencedResources},
+		{version: 33, name: "local-chat-schedules", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.LocalChatSchedule{}) }},
+		{version: 34, name: "folder-flows", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.FolderFlow{}) }},
 	}
 }
 

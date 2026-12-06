@@ -157,7 +157,7 @@ func RunImageTask(ctx context.Context, input Input) (map[string]interface{}, err
 			return nil, err
 		}
 	}
-	images, err := ImageDataURLs(payload)
+	images, err := ImageDataURLs(payload, input.Config.BaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func RunImageTask(ctx context.Context, input Input) (map[string]interface{}, err
 	return result, nil
 }
 
-func ImageDataURLs(payload ImageResponse) ([]map[string]string, error) {
+func ImageDataURLs(payload ImageResponse, baseURL string) ([]map[string]string, error) {
 	if len(payload.Data) == 0 {
 		return nil, errors.New("接口没有返回图片")
 	}
@@ -179,7 +179,7 @@ func ImageDataURLs(payload ImageResponse) ([]map[string]string, error) {
 			continue
 		}
 		if url, ok := item["url"].(string); ok && url != "" {
-			images = append(images, map[string]string{"dataUrl": url})
+			images = append(images, map[string]string{"dataUrl": ProviderDownloadURL(baseURL, url)})
 		}
 	}
 	if len(images) == 0 {

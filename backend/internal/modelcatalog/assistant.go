@@ -39,20 +39,20 @@ type AssistantModelProfile struct {
 }
 
 type AssistantChannel struct {
-	ID            string                  `json:"id"`
-	Name          string                  `json:"name"`
-	BaseURL       string                  `json:"baseUrl"`
+	ID            string                    `json:"id"`
+	Name          string                    `json:"name"`
+	BaseURL       string                    `json:"baseUrl"`
 	APIKey        string                    `json:"apiKey"`
 	CredentialRef string                    `json:"credentialRef"`
 	Headers       []outbound.OutboundHeader `json:"headers,omitempty"`
 	Enabled       bool                      `json:"enabled"`
-	Pinned        bool                    `json:"pinned"`
-	Scope         string                  `json:"scope"`
-	APIFormat     string                  `json:"apiFormat"`
-	InterfaceType string                  `json:"interfaceType"`
-	Models        []string                `json:"models"`
-	ModelAliases  map[string]string       `json:"modelAliases"`
-	ModelProfiles []AssistantModelProfile `json:"modelProfiles"`
+	Pinned        bool                      `json:"pinned"`
+	Scope         string                    `json:"scope"`
+	APIFormat     string                    `json:"apiFormat"`
+	InterfaceType string                    `json:"interfaceType"`
+	Models        []string                  `json:"models"`
+	ModelAliases  map[string]string         `json:"modelAliases"`
+	ModelProfiles []AssistantModelProfile   `json:"modelProfiles"`
 	// LegacyIDs are IDs this channel was saved under in earlier releases;
 	// saved "<legacy>::model" references resolve to this channel.
 	LegacyIDs []string `json:"legacyIds"`
@@ -162,7 +162,7 @@ func ResolveAssistantChannelModel(snapshot AssistantConfigSnapshot, modelKey str
 		ChannelID: channel.ID, ChannelName: AssistantChannelName(channel),
 		Model: modelID, ModelKey: modelKey, Protocol: protocol,
 		BaseURL: strings.TrimSpace(channel.BaseURL), APIKey: strings.TrimSpace(channel.APIKey),
-		Headers: normalizedHeaders,
+		Headers:       normalizedHeaders,
 		ContextWindow: contextWindow, MaxTokens: maxTokens,
 	}
 	if provider.BaseURL == "" {
@@ -285,6 +285,8 @@ func AssistantChannelName(channel AssistantChannel) string {
 
 func AssistantGenerationModelKey(snapshot AssistantConfigSnapshot, kind string) (display string, modelKey string) {
 	switch kind {
+	case "text":
+		modelKey = strings.TrimSpace(snapshot.TextModel)
 	case "image":
 		modelKey = strings.TrimSpace(snapshot.ImageModel)
 	case "video":
@@ -328,7 +330,7 @@ func ResolveAssistantGenerationModel(snapshot AssistantConfigSnapshot, kind, sel
 }
 
 func assistantGenerationModelMatchesKind(snapshot AssistantConfigSnapshot, modelKey, kind string) bool {
-	if kind != "image" && kind != "video" && kind != "audio" {
+	if kind != "text" && kind != "image" && kind != "video" && kind != "audio" {
 		return false
 	}
 	modelKey = strings.TrimSpace(modelKey)
@@ -344,14 +346,14 @@ func assistantGenerationModelMatchesKind(snapshot AssistantConfigSnapshot, model
 }
 
 func assistantGenerationModelConflictsKind(snapshot AssistantConfigSnapshot, modelKey, kind string) bool {
-	if kind != "image" && kind != "video" && kind != "audio" {
+	if kind != "text" && kind != "image" && kind != "video" && kind != "audio" {
 		return true
 	}
 	modelKey = strings.TrimSpace(modelKey)
 	if modelKey == "" {
 		return false
 	}
-	for _, other := range []string{"image", "video", "audio"} {
+	for _, other := range []string{"text", "image", "video", "audio"} {
 		if other == kind {
 			continue
 		}

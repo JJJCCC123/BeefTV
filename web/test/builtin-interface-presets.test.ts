@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { canonicalModelProtocol, modelProtocolDefinition, modelProtocolDefinitionFor, type ModelProtocolDefinition } from "../src/lib/model-protocols";
 import { createVendorPresetChannel, serviceModelProfile, vendorPresetFor, vendorPresets } from "../src/lib/model-service-presets";
 import { createModelChannel } from "../src/stores/use-config-store";
+import oneIMGManifest from "../../plugin-packages/oneimg-image/manifest.json";
 
 const chat: ModelProtocolDefinition = {
     value: "chat-completion", label: "OpenAI Chat Completions", capability: "text", create: "POST /chat/completions", contentType: "application/json", media: "", enabled: true,
@@ -36,4 +37,14 @@ test("vendor presets come from the interface catalog and preselect the interface
     expect(serviceModelProfile(channel, { id: "deepseek/deepseek-v4", modelType: "text" }, protocols).protocol).toBe("chat-completion");
     // A disabled interface offers no presets.
     expect(vendorPresets([{ ...chat, enabled: false }])).toEqual([]);
+});
+
+test("OneIMG's shipped preset selects its image protocol for a new connection", () => {
+    const provider = oneIMGManifest.contributes.providers[0];
+    const definitions: ModelProtocolDefinition[] = [{ value: provider.id, label: provider.label, capability: "image", create: `POST ${provider.create.path}`, contentType: provider.create.contentType, media: "", enabled: true, authType: "bearer", presets: provider.presets }];
+    const preset = vendorPresets(definitions).find(item => item.id === "oneimg");
+    expect(preset).toBeDefined();
+    const channel = createVendorPresetChannel(preset!, "my-images");
+    expect(channel).toMatchObject({ name: "OneIMG 玩图", baseUrl: "https://oneimg.cc/v1", interfaceType: "oneimg-image" });
+    expect(serviceModelProfile(channel, { id: "gpt-image-2.6", modelType: "image" }, definitions)).toMatchObject({ capability: "image", protocol: "oneimg-image" });
 });

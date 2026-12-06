@@ -213,7 +213,7 @@ func TestDeletePersonalCopyRemovesTwinGeneratedHistoryAndTombstonesTaskOutput(t 
 	}
 
 	// Recovery pass must never resurrect a deleted asset.
-	if err := deliverer.RecoverIncomplete(10); err != nil {
+	if err := deliverer.RecoverIncomplete(10, nil); err != nil {
 		t.Fatalf("RecoverIncomplete() error = %v", err)
 	}
 	afterRecovery, afterTotal, err := repo.UserAssetsPage(userID, 1, 20, repository.UserAssetPageFilter{Status: "active", Generated: true})
@@ -303,7 +303,7 @@ func TestDeleteGeneratedVideoDirectRemovesHistoryAndKeepsLiveCanvasResource(t *t
 	}
 
 	// Recovery pass must not resurrect even though the Resource still exists for the live canvas.
-	if err := deliverer.RecoverIncomplete(10); err != nil {
+	if err := deliverer.RecoverIncomplete(10, nil); err != nil {
 		t.Fatalf("RecoverIncomplete() error = %v", err)
 	}
 	var assetCount int64

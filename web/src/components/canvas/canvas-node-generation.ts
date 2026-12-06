@@ -210,7 +210,10 @@ function computeNodeGenerationContext(
 
     const isStoryboardMedia = sourceNode?.type === CanvasNodeType.Image || sourceNode?.type === CanvasNodeType.Video;
     const basePrompt = isStoryboardMedia && storyboardInputs.length ? removeTrailingInputBlocks(prompt, storyboardInputs) : prompt;
-    const textInputs = connectedInputs.filter((input) => input.type === "text");
+    // 图片节点已有独立草稿时，连线仍传入媒体；文本按显式 @ 引用选择，
+    // 避免一份资产总方案被追加到每张单独道具的完整提示词后面。
+    const hasImageDraft = sourceNode?.type === CanvasNodeType.Image && Boolean(sourceNode.metadata?.composerContent?.trim());
+    const textInputs = connectedInputs.filter((input) => input.type === "text" && !hasImageDraft);
     const characterReferences = connectedInputs.map((input) => input.character).filter((item): item is CharacterGenerationReference => Boolean(item));
     const upstreamText = textInputs
         .map((input) => input.text)

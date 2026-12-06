@@ -92,7 +92,7 @@ func RegisterDefaultOps(r *Registry) {
 		Handler: opCanvasDocumentPatch})
 	// 付费生成只提议不执行：这里校验目标并给出用户要确认的模型，真正的生成由界面在用户确认后发起。
 	r.Register(Op{AssistantProposal: true, AssistantCanvas: true, ID: "canvas.generation.propose", Summary: "按节点参数冻结生成单与报价（支持多模型/混合媒体合并）。核对 targets.parameters 与 estimate 后再提交", ReadOnly: true, Scope: ScopeCanvas,
-		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["image","video","audio","mixed"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"description":"本批生成的节点（不限数量，可一次列出全部计划素材）；nodeIds 只列已就绪首批"},"regenerate":{"type":"boolean","description":"原地重做已结束节点，旧结果保留在素材库"},"note":{"type":"string"}},"required":["canvasId","nodeIds"]}`),
+		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["text","image","video","audio","mixed"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"description":"本批生成的节点（不限数量，可一次列出全部计划素材）；nodeIds 只列已就绪首批"},"regenerate":{"type":"boolean","description":"原地重做已结束节点，旧结果保留在素材库"},"note":{"type":"string"}},"required":["canvasId","nodeIds"]}`),
 		Handler: opCanvasGenerationPropose})
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.task.bind", Summary: "把已交付任务产物绑定到节点", Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"taskId":{"type":"string"},"nodeId":{"type":"string"},"outputIndex":{"type":"integer"}},"required":["canvasId","taskId","nodeId"]}`),
@@ -118,8 +118,8 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		return nil, InvalidArg("invalid_params", "canvasId 必填")
 	}
 	requestedKind := strings.ToLower(strings.TrimSpace(args.Kind))
-	if requestedKind != "" && requestedKind != "image" && requestedKind != "video" && requestedKind != "audio" && requestedKind != "mixed" {
-		return nil, InvalidArg("invalid_kind", "kind 只能是 image、video、audio 或 mixed")
+	if requestedKind != "" && !supportedGenerationKind(requestedKind) && requestedKind != "mixed" {
+		return nil, InvalidArg("invalid_kind", "kind 只能是 text、image、video、audio 或 mixed")
 	}
 	if len(args.NodeIDs) == 0 {
 		return nil, InvalidArg("invalid_batch", "nodeIds 至少需要 1 项")
@@ -168,8 +168,8 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		itemKind := requestedKind
 		if itemKind == "" || itemKind == "mixed" {
 			itemKind = nodeGenerationKind(node)
-			if itemKind != "image" && itemKind != "video" && itemKind != "audio" {
-				return nil, InvalidArg("generation_kind_mismatch", "节点不是可生成的图片、视频或音频节点: "+id)
+			if !supportedGenerationKind(itemKind) {
+				return nil, InvalidArg("generation_kind_mismatch", "节点不是可生成的文本或媒体节点: "+id)
 			}
 		} else {
 			if err := validateProposalNodeKind(node, itemKind); err != nil {
@@ -252,6 +252,14 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		if refs == nil {
 			refs = []string{}
 		}
+		target := GenerationTarget{NodeID: id, Title: dependencyString(node, "title"), Kind: item.kind, ModelKey: item.choice.ModelKey, Prompt: prompt, Parameters: paramsMap, ReferenceNodeIDs: refs}
+		if item.kind == "text" {
+			resolved, err := GenerationTargets(ctx.Domain, doc, []string{id})
+			if err != nil {
+				return nil, err
+			}
+			target = resolved[0]
+		}
 		targetsSummary = append(targetsSummary, map[string]any{
 			"nodeId":           id,
 			"title":            dependencyString(node, "title"),
@@ -259,19 +267,11 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			"model":            item.choice.Display,
 			"modelKey":         item.choice.ModelKey,
 			"pricing":          item.pricing,
-			"prompt":           prompt,
-			"parameters":       paramsMap,
-			"referenceNodeIds": refs,
+			"prompt":           target.Prompt,
+			"parameters":       target.Parameters,
+			"referenceNodeIds": target.ReferenceNodeIDs,
 		})
-		fallbackTargets = append(fallbackTargets, GenerationTarget{
-			NodeID:           id,
-			Title:            dependencyString(node, "title"),
-			Kind:             item.kind,
-			ModelKey:         item.choice.ModelKey,
-			Prompt:           prompt,
-			Parameters:       paramsMap,
-			ReferenceNodeIDs: refs,
-		})
+		fallbackTargets = append(fallbackTargets, target)
 	}
 	orderEstimate := EstimateGenerationCost(ctx.Domain, estimateGenerationTargets(owned, fallbackTargets))
 	for i := range targetsSummary {
@@ -386,6 +386,9 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 }
 
 func generationKindLabel(kind string) string {
+	if kind == "text" {
+		return "文本"
+	}
 	if kind == "video" {
 		return "视频"
 	}
@@ -411,6 +414,9 @@ func nodeGenerationKind(node map[string]any) string {
 		}
 	}
 	nodeType, _ := node["type"].(string)
+	if nodeType == "text" {
+		return "text"
+	}
 	if descriptor, ok := capability.BuiltinRegistry().Resolve(nodeType); ok {
 		return descriptor.GenerationMode
 	}

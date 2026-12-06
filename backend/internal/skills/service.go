@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"sync"
 
 	"infinite-canvas/backend/internal/repository"
 )
@@ -13,6 +14,8 @@ type Service struct {
 	runWorkerLoop func(func(context.Context)) bool
 	scriptState   *scriptRuntimeState
 	verifiedCache *skillArchiveVerifyCache
+	managerSync   *sync.Mutex
+	managerMirror *managerMirrorState
 }
 
 func New(repo *repository.Repository, dataDir string, runWorkerLoop func(func(context.Context)) bool) *Service {
@@ -25,6 +28,8 @@ func New(repo *repository.Repository, dataDir string, runWorkerLoop func(func(co
 		runWorkerLoop: runWorkerLoop,
 		scriptState:   newScriptRuntimeState(),
 		verifiedCache: newSkillArchiveVerifyCache(),
+		managerSync:   &sync.Mutex{},
+		managerMirror: newManagerMirrorState(),
 	}
 }
 
@@ -39,6 +44,12 @@ func (s *Service) WithRepo(repo *repository.Repository) *Service {
 	}
 	if clone.verifiedCache == nil {
 		clone.verifiedCache = newSkillArchiveVerifyCache()
+	}
+	if clone.managerSync == nil {
+		clone.managerSync = &sync.Mutex{}
+	}
+	if clone.managerMirror == nil {
+		clone.managerMirror = newManagerMirrorState()
 	}
 	return &clone
 }

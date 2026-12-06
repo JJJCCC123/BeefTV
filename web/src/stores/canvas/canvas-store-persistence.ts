@@ -21,6 +21,14 @@ export type CanvasProject = {
     workspaceProjectId?: string;
     projectId?: string;
     folderId?: string;
+    /** Local input directory for this canvas, independent of the library category. */
+    sourceDirectory?: string;
+    /** Stage identities only; execution always reads the live node settings. */
+    redrawWorkflow?: {
+        schemaVersion: 1;
+        revision: number;
+        stages: Record<string, { nodeId: string; outputNodeId?: string }>;
+    };
     title: string;
     /** Optional user-facing name for this canvas inside its workspace project. */
     canvasTitle?: string;

@@ -244,6 +244,8 @@ export function isTerminalGenerationTaskTelemetry(input: {
     status?: string;
     outcome?: { phase?: string } | null;
 }): boolean {
+    const phase = input.outcome && typeof input.outcome === "object" ? input.outcome.phase : undefined;
+    if (phase) return phase !== "running" && phase !== "fetching";
     if (
         input.status === "succeeded" ||
         input.status === "failed" ||
@@ -252,8 +254,7 @@ export function isTerminalGenerationTaskTelemetry(input: {
     ) {
         return true;
     }
-    const phase = input.outcome && typeof input.outcome === "object" ? input.outcome.phase : undefined;
-    return phase === "ready" || phase === "failed" || phase === "retrievable";
+    return false;
 }
 
 export function isNonEmptyMediaRef(value: unknown): value is string {

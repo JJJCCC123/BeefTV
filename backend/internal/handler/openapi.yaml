@@ -27,6 +27,342 @@ tags:
   - name: assistant
   - name: creation-conversations
 paths:
+  /plugins/redraw-flow:
+    get:
+      summary: 读取当前用户正在执行固定流程的画布
+      description: 仅可信桌面 UI 可调用。
+      responses:
+        "200": { description: data.canvasIds 为运行中的画布 ID 列表 }
+        "403": { description: 缺少桌面 UI 信任 }
+  /plugins/redraw-flow/{canvasId}:
+    parameters:
+      - in: path
+        name: canvasId
+        required: true
+        schema: { type: string }
+    get:
+      summary: 读取画布固定流程状态
+      description: 校验桌面 UI 信任与当前用户画布归属。
+      responses:
+        "200": { description: running、stopping 和可选 error、result }
+        "403": { description: 缺少桌面 UI 信任或无画布访问权限 }
+        "404": { description: 画布不存在或不可访问 }
+    post:
+      summary: 加载或执行当前画布固定流程
+      description: 同一画布同时只允许一个运行器，重复 operationId 与相同正文复用原操作。run 异步返回，其余操作等待本地运行器完成。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, operationId]
+              properties:
+                action: { type: string, enum: [load, configure, run, h3-options] }
+                operationId: { type: string }
+                stage: { type: string, description: run 可选，省略则执行整套流程 }
+                kind: { type: string, enum: [directory, characters, voices, video] }
+                value: { description: configure 对应配置值 }
+      responses:
+        "200": { description: 运行状态；h3-options 包含 result.workflows 实时工作流定义 }
+        "400": { description: 参数、配置或本地运行器操作失败 }
+        "403": { description: 缺少桌面 UI 信任或无画布访问权限 }
+        "404": { description: 画布不存在或不可访问 }
+  /plugins/redraw-flow/{canvasId}/stop:
+    parameters:
+      - in: path
+        name: canvasId
+        required: true
+        schema: { type: string }
+    post:
+      summary: 当前步骤结束后停止画布后续流程
+      responses:
+        "200": { description: 已请求停止，原任务与回执保留 }
+        "403": { description: 缺少桌面 UI 信任或无画布访问权限 }
+  /skills:
+    get:
+      summary: 分页读取技能
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [public, mine, created, favorites], default: public } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 80, default: 20 } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: directory, in: query, schema: { type: string }, description: 仅 scope=mine；传中央库目录 ID 时包含所有子目录，unclassified 表示未分类及其他来源技能。分类和关键词先过滤再分页。 }
+      responses:
+        "200": { description: skills、totalCount、hasMore、nextOffset、page、pageSize、categories }
+        "400": { description: 分类不存在、中央库不可读取或分类用于其他 scope }
+  /skills/manager:
+    get:
+      summary: 读取中央技能库与分类目录
+      responses:
+        "200":
+          description: 当前连接、技能、逐级分类元数据及 sync 后台同步状态
+    post:
+      summary: 保存 Skills Manager 中央库连接
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [root]
+              properties:
+                root: { type: string }
+      responses:
+        "200": { description: 已连接的中央库，后台开始跟随同步 }
+  /skills/manager/sync:
+    post:
+      summary: 立即跟随中央库同步新增、修改和删除
+      description: 只撤下当前中央目录已删除的管理源技能；保留历史包及其他来源，中央目录不可读时保留上次可用技能。
+      responses:
+        "200":
+          description: running、total、completed、updated、removed、errors、lastSyncedAt 和可选 error；单技能失败记录在 errors
+  /skills/manager/import:
+    post:
+      summary: 私有接入所选中央库技能
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug]
+              properties:
+                slug: { type: string }
+      responses:
+        "200": { description: 已接入技能及不可变版本 }
+  /character-library/config:
+    get:
+      summary: 读取角色库连接
+      responses:
+        "200": { description: catalogPath }
+    post:
+      summary: 保存只读角色库连接
+      responses:
+        "200": { description: 连接已保存 }
+  /character-library/items:
+    get:
+      summary: 按原分类搜索并分页读取角色库
+      description: 支持 section、q、group、style、secondary、topic、theme、source、page、pageSize。
+      responses:
+        "200": { description: 条目分页与分类计数 }
+  /character-library/items/{id}:
+    get:
+      summary: 读取角色库原文详情
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: 完整条目与原资料来源 }
+  /character-library/media/{id}:
+    get:
+      summary: 读取所连接角色库的配图
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: 原目录内的图片二进制 }
+  /codex/status:
+    get:
+      summary: 读取本机 Codex 状态与模型
+      description: 仅受信任桌面请求可调用，不返回模型凭据。
+      responses:
+        "200": { description: ready、models、executable、defaultModel、defaultReasoningEffort；模型目录含支持的推理强度 }
+  /codex/session:
+    get:
+      summary: 读取当前范围的 Codex 对话
+      parameters:
+        - { name: scope, in: query, schema: { type: string } }
+      responses:
+        "200": { description: 对话、运行状态和待确认操作 }
+  /codex/message:
+    post:
+      summary: 异步发送 Codex 消息
+      description: 输入 scope、text、model、reasoningEffort、skills、images、access。模型和推理强度应用到新建或继续的会话与当前消息。images 为已上传图片 ID 数组（最多 8 张）；access 为 full（默认）或 read-only。完全访问按本轮授权处理命令、文件与 MCP 工具确认，资源归属与生成校验仍由服务端执行。
+      responses:
+        "200": { description: 回合已开始，后续读取 session }
+  /codex/steer:
+    post:
+      summary: 向当前 Codex 回合补充指令
+      description: 输入 scope、text、images。仅追加到仍在运行的当前回合；回合已结束或不支持追加时返回错误，不自动创建新回合。
+      responses:
+        "200": { description: 补充已接收，读取 session 查看后续回复 }
+        "400": { description: 当前回合不能补充，客户端保留草稿 }
+  /codex/image:
+    post:
+      summary: 上传 Codex 对话图片
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                scope: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: 图片 id、name；支持 PNG、JPEG、GIF、WebP，单张最多 20 MB }
+    get:
+      summary: 读取当前范围的 Codex 图片
+      parameters:
+        - { name: scope, in: query, schema: { type: string } }
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: 图片二进制；禁止共享缓存，须匹配当前身份和对话范围 }
+  /codex/stop:
+    post:
+      summary: 停止当前 Codex 回合
+      responses:
+        "200": { description: 已请求停止 }
+  /codex/new:
+    post:
+      summary: 归档当前记录并新建 Codex 对话
+      responses:
+        "200": { description: 新对话状态 }
+  /codex/approval:
+    post:
+      summary: 单次允许或拒绝 Codex 待确认操作
+      responses:
+        "200": { description: 确认已处理 }
+  /codex/user-input:
+    post:
+      summary: 回答当前 Codex 对话中的创作选择
+      description: 仅受信任桌面请求。按 scope、conversationId 和原请求 id 校验待答问题，将 answers 回传原线程；完全访问不会自动代答。重复、失效或缺失的答案返回失败，私密答复不存入本地历史。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, conversationId, id, answers]
+              properties:
+                scope: { type: string }
+                conversationId: { type: string }
+                id: { type: string }
+                answers:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    required: [answers]
+                    properties:
+                      answers: { type: array, minItems: 1, maxItems: 1, items: { type: string } }
+      responses:
+        "200": { description: 答案已回传及当前对话状态 }
+        "400": { description: 答复无效或待答请求已经结束 }
+  /codex/goal:
+    post:
+      summary: 操作 Codex 原生目标任务
+      description: 仅受信任桌面请求。action 为 set、pause、resume、clear；set 需要 objective，并可传 tokenBudget、model、reasoningEffort、access、skills。目标通过原生协议持续执行，停止回复时暂停目标。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, action]
+              properties:
+                scope: { type: string }
+                action: { type: string, enum: [set, pause, resume, clear] }
+                objective: { type: string }
+                tokenBudget: { type: integer, format: int64, minimum: 1 }
+                model: { type: string }
+                reasoningEffort: { type: string }
+                access: { type: string, enum: [full, read-only] }
+                skills: { type: array, items: { type: string }, maxItems: 20 }
+      responses:
+        "200": { description: 当前对话，goal 为原生状态快照 }
+        "400": { description: 参数无效、本机不支持目标或连接尚未就绪 }
+  /codex/schedules:
+    get:
+      summary: 读取本机助手定时任务
+      description: 仅受信任桌面请求，按当前工作区和提供方隔离。仅软件运行时执行。
+      parameters:
+        - { name: scope, in: query, schema: { type: string }, description: 画布 ID 或 workspace，省略则列出当前提供方全部任务 }
+      responses:
+        "200": { description: 定时设置、下次时间和最近执行结果数组 }
+    post:
+      summary: 创建单次或重复的本机助手任务
+      description: 保存创建时的模型、权限和技能。mode=goal 仅 Codex 支持。逾期只执行一次，忙碌对话等待；上次未确认执行须手动重新启用。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, name, prompt, mode, model, access, runAt]
+              properties:
+                scope: { type: string }
+                name: { type: string, maxLength: 160 }
+                prompt: { type: string }
+                mode: { type: string, enum: [message, goal] }
+                model: { type: string }
+                reasoningEffort: { type: string }
+                access: { type: string, enum: [full, read-only] }
+                skills: { type: array, items: { type: string }, maxItems: 20 }
+                tokenBudget: { type: integer, format: int64, minimum: 1 }
+                runAt: { type: string, format: date-time }
+                intervalMinutes: { type: integer, minimum: 0, maximum: 525600, description: 0 为单次，正数为重复分钟数 }
+      responses:
+        "200": { description: 已持久化的定时设置 }
+        "400": { description: 参数无效或范围不可用 }
+  /codex/schedules/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      summary: 启用或暂停后续定时执行
+      description: 不停止当前对话。恢复逾期任务时只安排一次。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        "200": { description: 启停设置已保存 }
+    delete:
+      summary: 移除定时设置
+      description: 不删除对话或停止正在执行的回合。
+      responses:
+        "200": { description: 定时设置已移除 }
+  /workbuddy/schedules:
+    $ref: '#/paths/~1codex~1schedules'
+  /workbuddy/schedules/{id}:
+    $ref: '#/paths/~1codex~1schedules~1{id}'
+  /workbuddy/status:
+    get:
+      summary: 读取本机 WorkBuddy 状态与模型
+      description: 仅受信任桌面请求可调用，使用本机安装与登录，不返回凭据。
+      responses:
+        "200": { description: ready、models、executable }
+  /workbuddy/session:
+    get:
+      summary: 读取当前范围的 WorkBuddy 对话
+      parameters:
+        - { name: scope, in: query, schema: { type: string } }
+      responses:
+        "200": { description: 对话、图片、access、模型、运行状态和待确认操作；canSteer 为 false }
+  /workbuddy/message:
+    post:
+      summary: 异步发送 WorkBuddy 消息
+      description: 输入 scope、text、model、skills、images、access。通过 ACP 继续已有会话；read-only 使用计划模式，full 使用完全访问模式。运行中不另起回合；暂不支持选择推理强度。
+      responses:
+        "200": { description: 回合已开始，后续读取 session }
+  /workbuddy/image:
+    $ref: '#/paths/~1codex~1image'
+  /workbuddy/stop:
+    post:
+      summary: 停止当前 WorkBuddy 回合
+      responses:
+        "200": { description: 已请求停止 }
+  /workbuddy/new:
+    post:
+      summary: 归档当前记录并新建 WorkBuddy 对话
+      responses:
+        "200": { description: 新对话状态 }
+  /workbuddy/approval:
+    post:
+      summary: 单次允许或拒绝 WorkBuddy 待确认操作
+      description: 仅使用当前请求提供的单次选项，不持久放宽权限。
+      responses:
+        "200": { description: 确认已处理 }
   /business/tools:
     get:
       tags: [agent-ops]

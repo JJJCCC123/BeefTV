@@ -131,7 +131,7 @@ export async function exportTimelineToMp4(timeline: TimelineProject, sources: Ti
             for (const clip of canonical.subtitles || []) {
                 signal?.throwIfAborted();
                 const name = `subtitle-${subtitleImages.length}.png`;
-                const bytes = await rasterizeTimelineSubtitle(clip.text, width, height);
+                const bytes = await rasterizeTimelineSubtitle(clip.text, width, height, canonical.output.subtitleStyle);
                 signal?.throwIfAborted();
                 writtenFiles.add(name);
                 await ffmpeg.writeFile(name, bytes);

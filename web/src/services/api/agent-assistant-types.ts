@@ -101,7 +101,7 @@ export type AssistantCanvasChange = Omit<AssistantTurnChange, "canvasChanges"> &
 export type GenerationOrderTargetView = {
     nodeId: string;
     title: string;
-    kind: "image" | "video" | "audio";
+    kind: "text" | "image" | "video" | "audio";
     model?: string;
     modelKey: string;
     pricing?: unknown;
@@ -124,7 +124,7 @@ export type GenerationOrder = {
     status: "pending" | "approved" | "submitted" | "rejected";
     approvedBy?: string;
     approvedAt?: string;
-    kind: "image" | "video" | "audio" | "mixed";
+    kind: "text" | "image" | "video" | "audio" | "mixed";
     model: string;
     modelKey: string;
     pricing?: unknown;
@@ -146,7 +146,7 @@ export type GenerationOrder = {
 export type AssistantGenerationProposal = {
     proposalId: string;
     orderId?: string;
-    kind: "image" | "video" | "audio" | "mixed";
+    kind: "text" | "image" | "video" | "audio" | "mixed";
     nodeIds: string[];
     model: string;
     modelKey: string;
@@ -159,7 +159,7 @@ export type AssistantGenerationProposal = {
     regenerate?: boolean;
     targets?: GenerationOrderTargetView[];
     order?: GenerationOrder;
-    production?: { targets: { nodeId: string; title: string; kind: "image" | "video" | "audio"; modelKey: string; prompt: string; parameters: Record<string, string>; metadata?: Record<string, unknown>; referenceNodeIds: string[]; estimate?: CostEstimate }[]; estimate?: CostSummary };
+    production?: { targets: { nodeId: string; title: string; kind: "text" | "image" | "video" | "audio"; modelKey: string; prompt: string; parameters: Record<string, string>; metadata?: Record<string, unknown>; referenceNodeIds: string[]; estimate?: CostEstimate }[]; estimate?: CostSummary };
     source?: { canvasId: string; canvasRevision: number; modelConfigRevision: number };
 };
 

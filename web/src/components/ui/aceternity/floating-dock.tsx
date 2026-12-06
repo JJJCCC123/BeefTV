@@ -407,7 +407,7 @@ function DockSeparator({ compact, labeled }: { compact: boolean; labeled: boolea
 }
 
 function proximitySize(distance: number, base: number, magnified: number, range: number, enabled: boolean) {
-    if (!enabled || !Number.isFinite(distance)) return base;
+    if (!enabled || range <= 0 || base === magnified || !Number.isFinite(distance)) return base;
     const proximity = 1 - Math.min(Math.abs(distance) / range, 1);
     return base + (magnified - base) * proximity * proximity;
 }

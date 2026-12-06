@@ -1,8 +1,8 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "BeefTV",
+  "name": "JcwTV",
   "outputfilename": "BeefTV",
-  "info": { "protocols": [{ "scheme": "beeftv", "description": "BeefTV skill link", "role": "Viewer" }] },
+  "info": { "productName": "JcwTV", "protocols": [{ "scheme": "beeftv", "description": "JcwTV skill link", "role": "Viewer" }] },
   "frontend:dir": "../../../web",
   "frontend:install": "bun install --frozen-lockfile",
   "frontend:build": "bun run build:desktop",

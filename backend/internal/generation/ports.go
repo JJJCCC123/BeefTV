@@ -76,6 +76,11 @@ type LimitsPort interface {
 	RecordChannelResult(ctx context.Context, channelID string, failure bool) error
 }
 
+// SubmissionPacingPort admits generation sends; polling and delivery bypass it.
+type SubmissionPacingPort interface {
+	WaitForSubmission(ctx context.Context) error
+}
+
 type TransportObservation struct {
 	Request               *http.Request
 	Headers               http.Header
@@ -179,6 +184,7 @@ type Runtime struct {
 	ReferenceStorage  ReferenceStoragePort
 	Resources         ResourcePort
 	Limits            LimitsPort
+	Submissions       SubmissionPacingPort
 	Receipts          ReceiptPort
 	Stages            StagePort
 	Delivery          DeliveryProgressPort

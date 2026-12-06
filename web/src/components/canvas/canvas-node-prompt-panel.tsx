@@ -363,6 +363,9 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
 
     const renderComposerControls = (expanded: boolean) => (
         <CanvasNodePromptFooterControls
+            projectId={projectId}
+            prompt={prompt}
+            onUpdatePrompt={updatePrompt}
             expanded={expanded}
             simpleMode={simpleMode}
             mode={mode}

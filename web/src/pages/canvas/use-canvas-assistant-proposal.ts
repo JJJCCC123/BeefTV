@@ -134,7 +134,7 @@ export function useCanvasAssistantProposal({
                     return snapshot;
                 },
                 confirmOrder: async (confirmedInputs) => {
-                    const requiresOrderPath = proposal.kind === "mixed" || proposal.kind === "audio" || !proposal.modelKey?.trim();
+                    const requiresOrderPath = proposal.kind === "text" || proposal.kind === "mixed" || proposal.kind === "audio" || !proposal.modelKey?.trim();
                     const canConfirmViaOrder = requiresOrderPath || confirmedInputs.nodes
                         .filter((node) => proposal.nodeIds.includes(node.id))
                         .every((node) => {

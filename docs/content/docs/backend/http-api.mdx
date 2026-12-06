@@ -23,6 +23,10 @@ Wails 和浏览器开发模式共用同一套 `127.0.0.1` HTTP 合同。路由�
 
 ## 合同规则
 
+本地定制的创作库与 Codex、WorkBuddy 对话（图片、访问权限、回合补充、原生目标与本地定时任务）见 [本地创作工具](./local-creative-tools)。
+
+Codex 全局对话的画布状态总览、向原会话派发、完整记录切换与原始返回汇总见[画布对话总控](./codex-canvas-control)。专用派发仅供全局回合短期凭据使用，不开放普通桌面对话接口。
+
 - 无登录、Cookie 会话或租户选择；后端从本地 workspace context 解析唯一 owner。
 - 成功响应为 `{ "code": 0, "data": ... }`；错误响应保留结构化 `code/reason/msg`。
 - 写入接口限制 body 大小并校验资源归属；不信任前端提供的文件路径、模型能力或 provider 状态。
@@ -88,6 +92,8 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 | `/ops/clients*`, `/assistant/*` | 外部客户端登记、内置创作助手（同源代理）与宿主生命周期 |
 | `/health/*`, `/system/version` | 启动、就绪与版本诊断 |
 
+`GET /skills?scope=mine` 支持 `directory` 分类参数：传 `GET /skills/manager` 返回的目录 ID 时，包含该目录和所有子目录的已安装技能；`unclassified` 返回尚未归类的管理源技能及其他来源技能。归属、分类与关键词都在 SQL 计数和分页前筛选，响应保留 `totalCount`、`hasMore` 与当前页。目录不存在或中央库不可读时返回真实错误，清除目录参数仍可读取上次安装的技能。其他 scope 不接受目录筛选。
+
 `POST /timeline/render-plan` 接收时间线快照、不透明源标识和输出选项，返回版本化语义计划。源标识是 nodeId 或 resource id，不是本地路径。请求不得携带 ffmpeg 参数。该接口不做生成、不写资源、不创建任务。
 
 `POST /timeline/renders` 接收同一套时间线快照和输出选项（宽高、帧率、采样率、是否烧录字幕），创建本机 ffmpeg 成片任务。选项进入任务输入并在执行时编译进语义计划。
@@ -106,7 +112,7 @@ MiniMax speech 的 OpenAI 音频兼容目录通过 `audioOptions` 提供官方�
 
 操作 `file.export` 接收 `canvasId`、`fileName`、`content`（UTF-8 文本，不超过 4 MiB）与可选 `mimeType`，将助手产出的剧本、字幕、表格或结构化文本保存为当前工作区自有本地资源并返回 `resourceId`、`storageKey`、`fileName`、`mimeType` 与 `bytes`；本轮聊天记录通过 `outputs` 投影为 `kind: "file"` 交付文件卡片，支持一键下载和正文预览。`file.read` 读取纯扫描/图片型 PDF 时提取页面 JPEG（最多 6 页、长边不超过 1280px、总计不超过 3 MiB），由内置宿主转为多模态图片块交给视觉模型查看。
 
-`POST /timeline/transcriptions` 接收待转写素材编号和可选语言，创建字幕转写任务。只接受当前用户已上传完成的音视频。省略 `model` 使用本地 whisper.cpp；指定 `model` 使用已连接 BeefTV 账号的云端转写模型，必须由当前目录声明 `audio.transcriptions`。云端请求在服务端提取单声道 16 kHz WAV 后提交，最多 25 MiB；凭据不写入任务，排队期间连接改变会拒绝执行。云端识别按模型计费，结果以带时间的字幕返回。
+`POST /timeline/transcriptions` 接收待转写素材编号和可选语言，创建字幕转写任务。只接受当前用户已上传完成的音视频。省略 `model` 使用已安装的本地字幕运行器；显式设置 `CANVAS_WHISPER_BASE_URL` 时使用该 whisper.cpp 服务。指定 `model` 使用已连接 BeefTV 账号的云端转写模型，必须由当前目录声明 `audio.transcriptions`。云端请求在服务端提取单声道 16 kHz WAV 后提交，最多 25 MiB；凭据不写入任务，排队期间连接改变会拒绝执行。云端识别按模型计费，结果以带时间的字幕返回。
 
 `POST /depth-captures` 接收待处理视频素材编号，创建本机深度动作捕捉任务。只接受当前用户已上传完成的视频。可选 `nodeId` 指定结果节点，此时必须提供 `projectId`；任务保存目标节点并在完成后使用既有画布任务绑定操作回填。节点必须仍引用该任务，已删除或已改用其他任务的节点不会被恢复或覆盖。
 
@@ -232,10 +238,16 @@ BeefTV 官方算力视频模型的控件与校验使用 `/v1/models` 下发的 `
 `GET /ops` 返回调用者当前身份可用的操作描述（含 JSON Schema）；`POST /ops/:op` 执行单个操作。
 `task.wait` 是只读操作，在服务端等待任务结果，一次最多 25 秒。只有请求的任务都已观测且产物已保存才返回 `completed: true`；排队、下载、保存都返回未完成的原因。超时返回 HTTP 200 和 `pending: true`、`timedOut: true`、原 `taskId`，调用方应继续等待原任务，不要重新提交；请求被取消时 `pending: true`、`cancelled: true`。仍有任务在跑时 `failed` 保持 `false`，全部结束且至少一个失败时才为 `true`；`failedTaskIds` 是当前响应里已失败的任务子集，即使 `failed` 为 `false` 也可能非空。任务读取失败时 `observationFailed: true`。不存在的任务返回 404 `task_not_found`，不存在的 ID 在 `details.taskIds` 里。带 `canvasId` 与 `nodeId` 时，`bound` 表示节点是否已绑定本次任务；画布读不到时返回 `bound: false` 和 `bindingObservationFailed: true`。
 
+文字和 Markdown 节点以对应任务的非空正文已成功回填为绑定完成条件，不要求媒体资源编号；图片、视频和音频节点仍须绑定已保存的本地资源。旧正文、其他任务的正文和未就绪的任务不能算作本次交付完成。
+
+`task.wait` 的每条 `tasks[]` 同时返回后端权威 `outcome`（`phase`、`regenerate`、`reason`）。执行器直接据此判断是否允许重生成，不依赖画布失败标记稍后完成回写，也不从错误文字推断重试许可。
+
 写操作必须带 `opId` 作为幂等键（同一 `opId` 同参数回读原结果，不同参数返回冲突），并按操作声明的
 `expectedRevision` 做原子 CAS：缺少读取时的 revision、或 revision 已过期，都会被拒绝，不会覆盖别人刚写入的内容。
 字段落点由画布能力描述符声明（例如生成类节点的可编辑提示词落在 `metadata.composerContent`，也就是画布编辑器
 读取的字段），操作层不自行拼文档形状。
+
+文字节点可在 `metadata.generationInstruction` 单独保存本次执行要求。`canvas.generation.propose` 将该要求、原始节点提示词和实际引用的上游全文一起冻结为任务输入，保留节点的 `composerContent` 原文；修改执行要求也会使旧生成单失效。该字段不改变模型路由、数量或权限。
 
 参数解析在所有层上都严格：顶层以及 `patch`、`nodes` 等嵌套对象出现未知字段时整批拒绝（`unknown_field`），
 不会部分执行却推进 revision。schema 声明的 `params.operationId` 与请求信封的 `opId` 同时出现而又不一致时返回
@@ -290,6 +302,32 @@ BeefTV 官方算力视频模型的控件与校验使用 `/v1/models` 下发的 `
 宿主对模型请求与工具步骤各自有单轮上限（`BEEFTV_AGENT_MAX_REQUESTS_PER_TURN`、
 `BEEFTV_AGENT_MAX_TOOL_STEPS_PER_TURN`），按轮独立计数、下一轮从零开始；总预算
 `BEEFTV_AGENT_TOTAL_REQUEST_BUDGET` 默认关闭，只有显式配置才启用。
+
+### 本机画布窗口总览
+
+剪辑导出的画布来源选择使用 `GET /canvas-projects?page=1&pageSize=12`，允许提前选择空画布配置导出参数，归属、名称搜索、计数和分页均先在 SQL 中处理。其他调用方需要仅列出包含视频分段计划（`videoSegmentPlan`）的画布时，可传 `purpose=editing`。进入剪辑页后通过顶部选择框切换来源画布，原片、拉片和导出成片不进入生成分镜列表；所选生成分镜返回后按编号自动回填，未返回的片段保留等待状态。
+
+`GET /codex/canvases` 要求桌面 UI 信任与当前工作区身份。参数 `q` 搜索名称，`folderId` 按现有项目库文件夹筛选（省略表示全部，`__unfiled__` 表示未分类），`page` 从 1 开始，`pageSize` 默认 20、最多 50。筛选和归属条件在 SQL 中先于计数及分页执行，以创建时间倒序、ID 正序固定排序，进度写入不改变顺序。
+
+返回 `items`、`total`、`page`、`pageSize`。每项含 `canvasId`、`title`、`folderId`、`revision`、`updatedAt`、原会话状态和消息数；单个会话不可读时仅该项带错误。总览每页请求 8 项，按版本及更新时间读取变化的 `/canvas-projects/:id` 文档，仅在独立视口预览，不保存缩放或重排节点。文件夹读取与创建沿用 `/canvas-folders`，移动沿用现有画布文档保存接口。
+
+### 本机 Codex 创作选择
+
+`GET /codex/session` 的 `userInputs` 返回本轮待答问题；每项含原请求 `id`、threadId、turnId、itemId、isBlocking 和 questions。问题含 id、header、question、可选 options（label、description）、isOther 和 isSecret。选项 description 中的明确 `resource:` 图片引用可用于候选缩略图，仍由资源服务校验归属。
+
+`POST /codex/user-input` 要求桌面 UI 信任和当前身份，正文为 `{scope, conversationId, id, answers}`，其中 answers 为 `{问题ID: {answers: [实际选项文字或允许的补充文本]}}`。后端核对当前范围、原对话、请求仍有效以及全部问题已回答，再回传原 JSON-RPC 请求；完全访问不自动代答。成功返回当前 session，重复、过期、缺答或未知问题均返回真实错误。
+
+等待用户不占普通回复限时，非阻塞问询不会因原回合结束而丢失回传连接。非私密确认及对应候选留在原消息历史中，私密答复不写入本地历史；待答回调只在当前进程有效，停止或重启后失效。具体交互见[画布对话总控](./codex-canvas-control)。
+
+### 本机 Codex 与 WorkBuddy 对话历史
+
+桌面本机对话面板的历史只读取 BeefTV 自己保存的记录，按当前用户、提供方和画布范围隔离；工作区对话单独使用 `scope=workspace`。它不枚举本机 Codex 或 WorkBuddy 中的其他对话。以下路由均要求桌面 UI 信任和当前工作区身份，前缀为 `/codex` 或 `/workbuddy`：
+
+- `GET /history?scope=...&page=1&pageSize=20`：返回 `{items,total,page,pageSize}`，每页 1–50 条。条目包含 `id`、首条用户消息生成的 `title`、`updatedAt`、`messageCount`、`current`，不可读的个别记录标记 `unavailable`。空对话不列出，同一原生会话只列出当前或最新快照。
+- `GET /history/:id?scope=...`：只读预览原有消息和图片，不切换当前对话。
+- `POST /history/:id/restore`，正文 `{scope}`：先保存当前非空对话，再恢复所选记录及原生会话、模型、推理强度、技能和权限。当前回复或补充输入尚未结束时拒绝切换；保存失败不修改当前内存状态。恢复本身不发送模型请求，下一条消息继续原会话。
+
+“新对话”同样保留旧记录；切换画布只改变当前面板读取范围。历史标识由服务端核对归属和范围，不接受任意文件路径；历史中的临时运行状态和已过期审批不会被恢复。
 
 ### 外部客户端连接
 
@@ -434,3 +472,13 @@ BeefTV 官方算力的 Seedance 视频任务由本机后端上传参考素材后
 托管参考素材共用 `/v1/media/uploads`：客户端申请时传 `resumable: true`，按 API 返回的单 PUT 或 COS/R2 原生分片计划上传。分片断流后查询同票据 `/resume`，跳过已收完整的片段；确认丢失时复用原票据 `/complete`，最终仍核验整文件大小、SHA-256 和类型。取消或最终失败会尽力 `/abort` 清理。文件流式散列与上传，不能 seek 的来源才暂存到临时文件；不新增通用文件上限。沿用系统和环境代理。所有重试均发生在模型提交前，不重复发生成请求。
 
 `GET /api/agent-clients/activity` 使用与客户端管理相同的桌面信任校验，返回当前工作区最近十次 MCP 工具调用。每行包含时间、客户端类型、工具、费用状态，以及可用时的模型与已结算金额（人民币）。
+
+## 文件夹轮转制作接口
+
+固定转绘模式使用 `/api/plugins/redraw-flow` 接口，直接执行当前画布真实节点并记录逐视频进度。接口、首次配置与恢复规则见[画布固定转绘流程](/docs/backend/redraw-flow)。
+
+文件夹计划沿用本机 Codex 对话授权。`GET /api/codex/folder-flows` 返回进度摘要；指定 `id`、`offset`、`limit` 可分页读取素材记录。`POST /api/codex/folder-flows/action` 支持 `pause`、`resume` 和带 `itemId` 的 `continue-item`。
+
+`GET /api/codex/folder-flows/dashboard` 返回批次统计、分页文件夹进度与结果记录。可选参数 `id` 筛选计划，`q` 搜索文件夹或视频文件名，`onlyErrors` 筛选异常，`offset`/`limit` 分页文件夹（默认每页 10 个、最多 100 个），`kind=results|activity|errors` 选择成片、步骤返回或异常，`entryOffset` 分页对应记录（每页 6 条）。统计来自持久化制作记录；筛选先于分页，完整助手消息仍通过原对话接口读取。
+
+`POST /api/ops/codex-folder-flow` 是本机专用工具入口：全局凭据可查询、创建和启停计划；画布范围凭据仅能回写本画布执行中素材的 `checkpoint`。只读凭据不能启动或写入。创建计划不提交模型任务，开始后使用现有画布原对话和媒体任务服务。流程与恢复规则见[画布对话总控](/docs/backend/codex-canvas-control)。
