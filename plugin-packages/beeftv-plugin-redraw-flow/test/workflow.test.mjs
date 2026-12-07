@@ -9,35 +9,41 @@ import { generationExecutor, generationFailure } from '../runtime-generation.mjs
 import { hash, retryingClient, serialExecutor } from '../shared.mjs';
 import { h3Capabilities, h3Fields } from '../runtime-h3.mjs';
 import { resumeH3Queue } from '../h3-queue.mjs';
-import { publishRecognition, recognitionOutputFolder } from '../runtime-recognition.mjs';
 import { prepareTextStage } from '../runtime-text.mjs';
-import { attachReferences, referenceNodes, validateReferences, validateReferenceConfiguration, syncVoiceReferences } from '../references.mjs';
+import { attachReferences, referenceNodes, validateReferences, validateReferenceConfiguration } from '../references.mjs';
 import { sourceFiles, archiveSource } from '../source-directory.mjs';
-import { enableAction } from '../action.mjs';
 import { flowFault, publicFailure } from '../faults.mjs';
 import { mkdtemp, readFile, writeFile, rm, readdir, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 
 function fixture() {
-  const stages = Object.keys(labels).filter(s => !['action','delivery'].includes(s));
+  const stages = Object.keys(labels).filter(s => s !== 'delivery');
   const nodes = [{ id:'source', type:'video', metadata:{ storageKey:'resource:source1' } },
     ...stages.map(stage => ({ id:stage, type:stage.endsWith('Images') ? 'image' : stage === 'video' ? 'video' : 'text',
       title:stage, position:{x:0,y:0}, metadata:{ model:'model-A', composerContent:stage.endsWith('Images') || stage === 'video' ? '' : stage + '完整规则', ...(stage === 'recognition' ? { redrawWorkflow:{ executionId:'round1', preservedNodeIds:['source'], steps:stages.filter(s=>s!==stage).map(s=>({stage:s,nodeId:s,...(s.endsWith('Plan')?{preserveContent:true}:{})})) } } : {}) } }))];
-  const pairs = [['source','recognition'],['recognition','restoration'],['restoration','script'],['script','storyboard'],['storyboard','matching'],['matching','video'],
-    ...assetBranches.flatMap(b=>[['restoration',b.stages[0]],[b.stages[0],b.stages[1]],[b.stages[1],b.stages[2]],[b.stages[2],'matching']])];
+  const pairs = [['source','recognition'],['recognition','rewrite'],['rewrite','script'],
+    ...assetBranches.flatMap(b=>[['script',b.stages[0]],[b.stages[0],b.stages[1]],[b.stages[1],b.stages[2]]])];
   return { id:'canvas1', revision:1, nodes, connections:pairs.map(([fromNodeId,toNodeId],i)=>({id:'e'+i,fromNodeId,toNodeId})) };
 }
 const get = (doc,id) => doc.nodes.find(n=>n.id===id);
+// 一键开始 until the run stops waiting: each start approves the review the last run stopped at.
+async function runThrough(runtime, request) {
+  for (let i = 0; ; i++) {
+    const run = await executeWorkflow({ ...request, operationId: request.operationId + '-' + i }, runtime);
+    if (run.status !== 'waiting') return run;
+  }
+}
 
 test('mode projection reads live models, rules, references and changed edges', () => {
   const doc = fixture();
   get(doc,'script').metadata.model = 'Google';
-  get(doc,'matching').metadata.model = 'GPT';
+  get(doc,'characters').metadata.model = 'GPT';
   assert.equal(workflowBinding(doc).stages.script.metadata.model, 'Google');
   get(doc,'script').metadata.composerContent = '新规则';
   assert.equal(nodeConfiguration(workflowBinding(doc).stages.script).composerContent, '新规则');
-  doc.connections.push({fromNodeId:'matching',toNodeId:'script'});
+  assert.equal(workflowBinding(doc).stages.characters.metadata.model, 'GPT');
+  doc.connections.push({fromNodeId:'characters',toNodeId:'script'});
   assert.throws(()=>executionOrder(doc), /循环/);
 });
 
@@ -54,19 +60,6 @@ test('an exited workflow clears stale running lights without losing receipts or 
   const failed=reconcileRun(stored,{running:false,error:'执行器连接失败'});
   assert.equal(failed.status,'failed');assert.equal(failed.steps.recognition.error,'执行器连接失败');
   assert.equal(stored.steps.recognition.status,'running');
-});
-
-test('video progress exposes the failed reviewed segment and ignores a review from a previous task', () => {
-  const doc = fixture();
-  const node = { id: 'segment', type: 'video', title: '视频 01-B', metadata: {
-    taskId: 'old-task', storageKey: 'resource:clip', taskOutcome: { phase: 'ready' },
-    redrawOutput: { controllerNodeId: 'recognition', executionId: 'round1', stage: 'video' },
-    redrawVideoReview: { taskId: 'old-task', status: 'failed', issues: ['人物不匹配'] },
-  } };
-  doc.nodes.push(node);
-  assert.deepEqual(stageState(doc, 'video'), { status: 'failed', detail: '视频 01-B：人物不匹配' });
-  node.metadata.taskId = 'new-task';
-  assert.equal(stageState(doc, 'video').status, 'succeeded');
 });
 
 test('loading the reference layout restores media templates to their branches and preserves task results', () => {
@@ -113,21 +106,21 @@ test('binding a completed generation does not change rules or trigger another pa
     const completedBasis = await runtime.basis(doc, get(doc, stage), stage);
     const result = await original(stage, intent);
     Object.assign(get(doc, stage).metadata, {
-      content: '完整还原结果', taskId: 'original-task', taskOutcome: {phase: 'ready'},
-      generationEffectKeys: ['attach-node:original-task:restoration:0'], outputParameterWarning: '输出说明',
+      content: '完整人物提取', taskId: 'original-task', taskOutcome: {phase: 'ready'},
+      generationEffectKeys: ['attach-node:original-task:characters:0'], outputParameterWarning: '输出说明',
     });
     return {...result, completedBasis};
   };
-  const request = {action: 'run', canvasId: doc.id, stage: 'restoration'};
+  const request = {action: 'run', canvasId: doc.id, stage: 'characters'};
   assert.equal((await executeWorkflow({...request, operationId: 'first'}, runtime)).status, 'succeeded');
   assert.equal((await executeWorkflow({...request, operationId: 'continue'}, runtime)).status, 'succeeded');
   assert.equal(executions.length, 1);
-  get(doc, 'restoration').metadata.composerContent = '用户修改后的规则';
+  get(doc, 'characters').metadata.composerContent = '用户修改后的规则';
   await executeWorkflow({...request, operationId: 'edited'}, runtime);
   assert.equal(executions.length, 2);
 });
 
-test('template load is idempotent, joins matching to video, retains edits and disconnected edges', () => {
+test('template load is idempotent, retains edits and disconnected edges', () => {
   const blueprint = fixture();
   blueprint.nodes.push({id:'results',type:'frame',metadata:{}});
   get(blueprint,'recognition').metadata.redrawWorkflow.preservedNodeIds.push('results');
@@ -135,45 +128,13 @@ test('template load is idempotent, joins matching to video, retains edits and di
   const count = first.nodes.length;
   get(first,'script').metadata.composerContent = '用户完整剧本要求';
   get(first,'script').metadata.content = '已返回正文';
-  first.connections = first.connections.filter(e=>!(e.fromNodeId==='script'&&e.toNodeId==='storyboard'));
+  first.connections = first.connections.filter(e=>!(e.fromNodeId==='script'&&e.toNodeId==='characters'));
   const second = applyTemplate(first, blueprint);
   assert.equal(second.nodes.length,count);
   assert.equal(get(second,'script').metadata.composerContent,'用户完整剧本要求');
   assert.equal(get(second,'script').metadata.content,'已返回正文');
-  assert(!second.connections.some(e=>e.fromNodeId==='script'&&e.toNodeId==='storyboard'));
-  assert(second.connections.some(e=>e.fromNodeId==='matching'&&e.toNodeId==='video'));
+  assert(!second.connections.some(e=>e.fromNodeId==='script'&&e.toNodeId==='characters'));
   for (const edge of second.connections) assert(second.nodes.some(n=>n.id===edge.fromNodeId)&&second.nodes.some(n=>n.id===edge.toNodeId));
-});
-
-test('optional action runs only when it is the actual storyboard input', () => {
-  const doc=fixture(), action={id:'action',type:'text',metadata:{}};
-  doc.nodes.push(action);
-  get(doc,'recognition').metadata.redrawWorkflow.steps.push({stage:'action',nodeId:'action'});
-  assert(!executionOrder(doc).includes('action'));
-  assert.equal(stageState(doc,'action').status,'skipped');
-  doc.connections=doc.connections.filter(e=>!(e.fromNodeId==='script'&&e.toNodeId==='storyboard'));
-  doc.connections.push({fromNodeId:'script',toNodeId:'action'},{fromNodeId:'action',toNodeId:'storyboard'});
-  assert(executionOrder(doc).indexOf('action')<executionOrder(doc).indexOf('storyboard'));
-});
-
-test('clicking action changes references, preserves the original V8 prompt, and reuses its editable node', () => {
-  const doc=fixture();
-  get(doc,'storyboard').metadata.referenceNodeIds=['script'];
-  get(doc,'storyboard').metadata.composerContent='完整V8规则\n禁止生成背景音乐。';
-  const first=enableAction(doc,'完整动作规则');
-  const action=workflowBinding(first).stages.action;
-  assert.equal(action.metadata.model,'model-A');
-  assert.equal(action.metadata.composerContent,'完整动作规则');
-  assert.equal(get(first,'storyboard').metadata.composerContent,get(doc,'storyboard').metadata.composerContent);
-  assert.deepEqual(get(first,'storyboard').metadata.referenceNodeIds,[action.id]);
-  assert(!missingStepInputs(first,'storyboard').includes('script'));
-  assert(!first.connections.some(e=>e.fromNodeId==='script'&&e.toNodeId==='storyboard'));
-  action.metadata.composerContent='用户新规则';action.metadata.model='用户模型';
-  const second=enableAction(first,'不能覆盖');
-  assert.equal(second.nodes.length,first.nodes.length);
-  assert.equal(workflowBinding(second).stages.action.metadata.model,'用户模型');
-  assert.equal(workflowBinding(second).stages.action.metadata.composerContent,'用户新规则');
-  assert.equal(executionOrder(second).filter(s=>s==='action').length,1);
 });
 
 test('existing image/audio nodes can be manually connected; rename follows live role and disconnect releases it', () => {
@@ -215,31 +176,13 @@ test('new source removes only owned results and retains fixed prompts, reference
 
 function fakeRuntime(doc=fixture()) {
   const executions=[], imports=[];
-  const runtime={read:async()=>structuredClone(doc), updateRun:async(_,run)=>{get(doc,'recognition').metadata.pluginData={redrawRun:structuredClone(run)};},
+  const runtime={read:async()=>structuredClone(doc), updateRun:async(_,run)=>{const control=get(doc,'recognition').metadata;control.pluginData={...control.pluginData,redrawRun:structuredClone(run)};},
     sources:async()=>[{name:'1.mp4',identity:'file1'},{name:'2.mp4',identity:'file2'}],
     importSource:async(_,file)=>{imports.push(file.identity);},
     basis:async(_,node)=>hash(nodeConfiguration(node)), delivered:async()=>true, delay:async()=>{},
     execute:async(stage)=>{executions.push({stage,model:get(doc,stage)?.metadata.model});return {};}};
   return {runtime,doc,executions,imports};
 }
-
-test('a stop between video segments remains resumable without marking the video stage successful or failed', async () => {
-  const { runtime, doc } = fakeRuntime();
-  runtime.sources = async () => [null];
-  let stopped = false, attempts = 0;
-  runtime.execute = async (stage, intent) => {
-    assert.equal(stage, 'video');
-    attempts++;
-    stopped = true;
-    assert.equal(intent.stopped(), true);
-    throw flowFault('flow-stopped', '已保留原任务');
-  };
-  const result = await executeWorkflow({ action: 'run', canvasId: doc.id, stage: 'video', operationId: 'stop' }, runtime, () => stopped);
-  assert.equal(result.status, 'stopped');
-  assert.equal(result.error, '');
-  assert.equal(result.steps.video.status, 'pending');
-  assert.equal(attempts, 1);
-});
 
 test('single step imports only into an empty current source and never completes or archives the directory file',async()=>{
   const {runtime,doc,imports,executions}=fakeRuntime();
@@ -256,25 +199,25 @@ test('single step imports only into an empty current source and never completes 
   let run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'one',stage:'recognition'},runtime);
   assert.deepEqual(imports,['file1']);assert.deepEqual(run.completed,[]);
   assert.deepEqual(executions.map(e=>e.stage),['recognition']);
-  await executeWorkflow({action:'run',canvasId:doc.id,operationId:'two',stage:'restoration'},runtime);
+  await executeWorkflow({action:'run',canvasId:doc.id,operationId:'two',stage:'rewrite'},runtime);
   assert.equal(choices,2);assert.deepEqual(imports,['file1']);
-  assert.deepEqual(executions.map(e=>e.stage),['recognition','restoration']);
+  assert.deepEqual(executions.map(e=>e.stage),['recognition','rewrite']);
 });
 
 test('downstream single step may prepare an empty directory source but never auto-runs missing prerequisites',async()=>{
   const {runtime,doc,imports,executions}=fakeRuntime();
   runtime.sourceForStep=async()=>({name:'1.mp4',identity:'file1'});
   runtime.validateStep=(_,stage)=>{const missing=missingStepInputs(doc,stage);if(missing.length)throw Error('请先完成：'+missing.map(s=>labels[s]).join('、'));};
-  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,operationId:'one',stage:'characters'},runtime),/请先完成：内容还原/);
+  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,operationId:'one',stage:'characters'},runtime),/请先完成：分段剧本/);
   assert.deepEqual(imports,['file1']);assert.deepEqual(executions,[]);
   assert.deepEqual(get(doc,'recognition').metadata.pluginData.redrawRun.completed,[]);
 });
 
-test('the asset lane uses current canvas nodes and skips recognition, storyboard, delivery and directory advancement', async () => {
+test('the asset lane uses current canvas nodes and skips the story steps and directory advancement', async () => {
   const {runtime,doc,executions,imports}=fakeRuntime();
   doc.sourceDirectory='configured';
-  get(doc,'restoration').metadata.content='已完成还原';
-  get(doc,'restoration').metadata.taskOutcome={phase:'ready'};
+  get(doc,'script').metadata.content='已完成分段剧本';
+  get(doc,'script').metadata.taskOutcome={phase:'ready'};
   runtime.sources=async()=>assert.fail('a lane must not scan or advance the directory');
   runtime.finishSource=async()=>assert.fail('a lane must not archive the source');
   const execute=runtime.execute;
@@ -319,7 +262,7 @@ test('asset lane rejects missing upstream and invalid lane requests before start
     const missing=missingStepInputs(current,stage);
     if(missing.length)throw Error('请先完成：'+missing.map(key=>labels[key]).join('、'));
   };
-  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,kind:'assets',operationId:'blocked'},runtime),/请先完成：内容还原/);
+  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,kind:'assets',operationId:'blocked'},runtime),/请先完成：分段剧本/);
   assert.deepEqual(executions,[]);
   assert.throws(()=>executionOrder(doc,{lane:'unknown'}),/未知执行线路/);
   assert.throws(()=>executionOrder(doc,{lane:'assets',only:'characters'}),/分别选择/);
@@ -328,7 +271,7 @@ test('asset lane rejects missing upstream and invalid lane requests before start
 test('single and full runs use the same executor and read node changes at the next boundary', async()=>{
   const {runtime,doc,executions}=fakeRuntime();
   const execute=runtime.execute;
-  runtime.execute=async stage=>{const r=await execute(stage);if(stage==='restoration')get(doc,'script').metadata.model='用户新选模型';return r;};
+  runtime.execute=async stage=>{const r=await execute(stage);if(stage==='rewrite')get(doc,'script').metadata.model='用户新选模型';return r;};
   await executeWorkflow({action:'run',canvasId:doc.id,operationId:'all'},runtime);
   assert(executions.some(e=>e.stage==='script'&&e.model==='用户新选模型'));
   get(doc,'script').metadata.composerContent='再次修改';
@@ -336,12 +279,12 @@ test('single and full runs use the same executor and read node changes at the ne
   assert.equal(executions.at(-1).stage,'script');
 });
 
-test('second file cannot start until the first file has actually exported', async()=>{
+test('second file cannot start until the first file has actually exported', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async()=>{
   const {runtime,doc,imports}=fakeRuntime();
   let enter, release;
   const entered=new Promise(r=>enter=r), barrier=new Promise(r=>release=r);
   let deliveries=0;
-  runtime.execute=async stage=>{if(stage==='delivery'&&deliveries++===0){enter();await barrier;}return {};};
+  runtime.execute=async stage=>{if(stage==='propImages'&&deliveries++===0){enter();await barrier;}return {};};
   const running=executeWorkflow({action:'run',canvasId:doc.id,operationId:'all'},runtime);
   await entered;
   assert.deepEqual(imports,['file1']);
@@ -349,49 +292,47 @@ test('second file cannot start until the first file has actually exported', asyn
   assert.deepEqual(imports,['file1','file2']);
 });
 
-test('asset and storyboard lanes overlap, matching waits for both, and the next node uses live configuration', {timeout: 3000}, async () => {
+test('asset branches start after the script, overlap, and the next node uses live configuration', {timeout: 3000}, async () => {
   const {runtime, doc, executions} = fakeRuntime();runtime.sources = async () => [null];
-  let enteredAssets, enteredScript, releaseImages, storyboardDone;
-  const assets = new Promise(resolve => enteredAssets = resolve), script = new Promise(resolve => enteredScript = resolve);
-  const imageBarrier = new Promise(resolve => releaseImages = resolve), storyboard = new Promise(resolve => storyboardDone = resolve);
+  let enteredCharacters, enteredScenes;
+  const characters = new Promise(resolve => enteredCharacters = resolve), scenes = new Promise(resolve => enteredScenes = resolve);
   runtime.execute = async stage => {
     executions.push({stage, model: get(doc,stage)?.metadata.model});
-    if (stage === 'characters') { enteredAssets(); await script; get(doc,'storyboard').metadata.model='画布新模型'; }
-    if (stage === 'script') { enteredScript(); await assets; }
-    if (stage === 'characterImages') await imageBarrier;
-    if (stage === 'storyboard') storyboardDone();
+    if (stage === 'characters') { enteredCharacters(); await scenes; get(doc,'propPlan').metadata.model='画布新模型'; }
+    if (stage === 'scenes') { enteredScenes(); await characters; }
     return {};
   };
-  const running = executeWorkflow({action:'run',canvasId:doc.id,operationId:'parallel'}, runtime);
-  try {
-    await Promise.all([assets,script,storyboard]);
-    assert(!executions.some(e => e.stage === 'matching'));
-    assert(executions.some(e => e.stage === 'storyboard' && e.model === '画布新模型'));
-  } finally { releaseImages(); }
-  await running;
-  assert(executions.findIndex(e => e.stage === 'matching') > executions.findIndex(e => e.stage === 'propImages'));
+  await runThrough(runtime, {action:'run',canvasId:doc.id,operationId:'parallel'});
+  const order = executions.map(e => e.stage);
+  for (const stage of ['characters','scenes','props']) assert(order.indexOf('script') < order.indexOf(stage));
+  assert(order.indexOf('rewrite') < order.indexOf('script'));
+  assert(executions.some(e => e.stage === 'propPlan' && e.model === '画布新模型'));
+  // Keyframes wait for every asset image line; the director for the keyframes, the video for the director.
+  for (const stage of ['characterImages','sceneImages','propImages']) assert(order.indexOf(stage) < order.indexOf('keyframes'));
+  assert.deepEqual(order.slice(-3), ['keyframes','director','video']);
+  assert(!order.includes('delivery'));
 });
 
-test('failure drains the other accepted lane and preserves its success without starting downstream', {timeout:3000}, async () => {
+test('failure drains the other accepted branch and preserves its success without starting downstream', {timeout:3000}, async () => {
   const {runtime,doc,executions}=fakeRuntime();runtime.sources=async()=>[null];
-  let scriptEntered, releaseScript;
-  const entered=new Promise(resolve=>scriptEntered=resolve), barrier=new Promise(resolve=>releaseScript=resolve);
+  let scenesEntered, releaseScenes;
+  const entered=new Promise(resolve=>scenesEntered=resolve), barrier=new Promise(resolve=>releaseScenes=resolve);
   const publish=runtime.updateRun;let failedPublished;
   const failed=new Promise(resolve=>failedPublished=resolve);
   runtime.updateRun=async(id,run)=>{await publish(id,run);if(run.steps.characters?.status==='failed')failedPublished();};
   runtime.execute=async stage=>{
     executions.push({stage});
-    if(stage==='script'){scriptEntered();await barrier;}
+    if(stage==='scenes'){scenesEntered();await barrier;}
     if(stage==='characters'){await entered;throw Object.assign(new Error('提交待确认'),{uncertain:true});}
     return {};
   };
   const running=executeWorkflow({action:'run',canvasId:doc.id,operationId:'parallel-failure'},runtime);
-  await failed;releaseScript();
+  await failed;releaseScenes();
   await assert.rejects(running,/提交待确认/);
   const steps=get(doc,'recognition').metadata.pluginData.redrawRun.steps;
-  assert.equal(steps.script.status,'succeeded');assert.equal(steps.characters.status,'failed');
+  assert.equal(steps.scenes.status,'succeeded');assert.equal(steps.characters.status,'failed');
   assert.equal(executions.filter(e=>e.stage==='characters').length,4);
-  assert(!executions.some(e=>['storyboard','matching','video'].includes(e.stage)));
+  assert(!executions.some(e=>e.stage==='characterPlan'));
 });
 
 test('only a confirmed failure with backend permission creates a regeneration; ready and recoverable tasks keep their IDs',async()=>{
@@ -415,7 +356,7 @@ test('only a confirmed failure with backend permission creates a regeneration; r
   assert.equal(generationFailure(get(doc,'image'),'断线').retryable,false);
 });
 
-test('archival failure retains completion across retries and directory changes without regenerating', async()=>{
+test('archival failure retains completion across retries and directory changes without regenerating', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async()=>{
   const {runtime,doc,executions,imports}=fakeRuntime();
   runtime.sources=async()=>[{identity:'file1',name:'1.mp4'}];
   let fail=true, archived=0;
@@ -530,9 +471,9 @@ test('resuming a failed stage retains its receipt even when node runtime/config 
 test('graph edits at a boundary change remaining execution order',async()=>{
   const {runtime,doc,executions}=fakeRuntime();runtime.sources=async()=>[null];
   const original=runtime.execute;
-  runtime.execute=async(stage,intent)=>{const r=await original(stage,intent);if(stage==='restoration')doc.connections.push({fromNodeId:'scenes',toNodeId:'script'});return r;};
-  await executeWorkflow({action:'run',canvasId:doc.id,operationId:'a'},runtime);
-  assert(executions.findIndex(e=>e.stage==='scenes')<executions.findIndex(e=>e.stage==='script'));
+  runtime.execute=async(stage,intent)=>{const r=await original(stage,intent);if(stage==='rewrite')doc.connections.push({fromNodeId:'props',toNodeId:'scenes'});return r;};
+  await runThrough(runtime,{action:'run',canvasId:doc.id,operationId:'a'});
+  assert(executions.findIndex(e=>e.stage==='props')<executions.findIndex(e=>e.stage==='scenes'));
 });
 
 test('APP H3 resumes its original queue item but never starts unrelated pending work',async()=>{
@@ -542,35 +483,6 @@ test('APP H3 resumes its original queue item but never starts unrelated pending 
   await assert.rejects(resumeH3Queue(call,{dispatching:false,items:[item,{queueId:'other',status:'pending'}]},'own'),/其他/);
   assert.equal(calls.length,0);
   await resumeH3Queue(call,{dispatching:true,items:[item]},'own');assert.equal(calls.length,0);
-});
-
-test('recognition publishes exact source and all shots; a source switch prevents publication',async()=>{
-  const doc=fixture();doc.nodes.push({id:'shot1',type:'text',parentId:'shots',metadata:{shotAnalysisExecutionId:'new-round',shot:{index:1}}},
-    {id:'clip1',type:'video',parentId:'shots',metadata:{shotAnalysisExecutionId:'new-round',shot:{index:1}}},
-    {id:'shots',type:'frame',title:'待识别',metadata:{}});
-  doc.connections.push({fromNodeId:'recognition',toNodeId:'shots'});
-  assert.equal(recognitionOutputFolder(doc,get(doc,'recognition')).id,'shots');
-  let fresh=structuredClone(doc),patches=[];
-  const runtime={read:async()=>fresh,patch:async(_,nodes)=>patches.push(nodes)};
-  const result={executionId:'new-round',shotCount:1,output:{folderId:'shots'}};
-  await publishRecognition(runtime,doc,workflowBinding(doc),result,'识别全文\n## 完整原声逐句清单\n对白');
-  const controller=patches[0].find(n=>n.id==='recognition');
-  assert.equal(controller.metadata.shotAnalysisInput.sourceResourceId,'source1');
-  assert.deepEqual(controller.metadata.shotAnalysisInput.sourceNodeIds,['shot1']);
-  assert(controller.metadata.content.includes('## 完整原声记录'));
-  assert.equal(patches[0].find(n=>n.id==='shots').title,'原片识别结果 · 1 镜');
-  assert.equal(patches[0].find(n=>n.id==='clip1').metadata.redrawOutput.executionId,'new-round');
-  const mismatch=structuredClone(fresh);mismatch.nodes.push({id:'another-folder',type:'frame',metadata:{}});
-  mismatch.connections.push({fromNodeId:'recognition',toNodeId:'another-folder'});
-  assert.throws(()=>recognitionOutputFolder(mismatch,get(mismatch,'recognition')),/多个结果文件夹/);
-  patches=[];get(fresh,'source').metadata.storageKey='resource:another';
-  await assert.rejects(publishRecognition(runtime,doc,workflowBinding(doc),result,'## 完整原声逐句清单'),/原片已变化/);
-  assert.equal(patches.length,0);
-  for(const field of ['model','composerContent']) {
-    fresh=structuredClone(doc);get(fresh,'recognition').metadata[field]='changed-after-recognition';
-    await assert.rejects(publishRecognition(runtime,doc,workflowBinding(doc),result,'## 完整原声逐句清单'),/规则或模型已变化/);
-    assert.equal(patches.length,0);
-  }
 });
 
 test('edited unsubmitted text quotes can refresh, but accepted or uncertain receipts stay frozen',async()=>{
@@ -594,17 +506,29 @@ test('edited unsubmitted text quotes can refresh, but accepted or uncertain rece
 test('text retries replace only a confirmed failed receipt permitted by backend outcome',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'redraw-text-retry-')),file=join(directory,'receipt.json'),doc=fixture();
   const state={readJSON:async path=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}},atomicJSON:async(path,value)=>writeFile(path,JSON.stringify(value))};
-  let created=0;
+  let created=0,backend;
   const call=async()=>{let receipt=await state.readJSON(file);if(!receipt){receipt={status:'prepared',receiptFile:file,quote:++created};await state.atomicJSON(file,receipt);}return receipt;};
-  const runtime={read:async()=>doc,basis:async()=> 'same-rules'};
+  // A failed text task is never bound, so its node still shows it queued: the decision reads the backend outcome.
+  const client={call:async(tool,{taskId})=>{assert.equal(tool,'task.wait');return {tasks:[{taskId,outcome:backend}]};}};
+  const runtime={read:async()=>doc,basis:async()=> 'same-rules',client};
   try{
+    Object.assign(get(doc,'script').metadata,{status:'loading',taskStatus:'queued',taskId:'failed-task'});
     await state.atomicJSON(file,{status:'task-needs-attention',receiptFile:file,taskIds:['failed-task']});
-    get(doc,'script').metadata.taskOutcome={phase:'recoverable',regenerate:'blocked'};
+    backend={phase:'recoverable',regenerate:'blocked'};
     await prepareTextStage(runtime,call,state,directory,'script','first');assert.equal(created,0);
-    get(doc,'script').metadata.taskOutcome={phase:'failed',regenerate:'allowed'};
+    backend={phase:'failed',regenerate:'allowed'};
     await prepareTextStage(runtime,call,state,directory,'script','first');assert.equal(created,1);
     assert((await readdir(directory)).some(name=>name.includes('.failed-')));
     await prepareTextStage(runtime,call,state,directory,'script','first');assert.equal(created,1);
+    // A dropped stream may already be billed: the backend asks for confirmation, and only a request naming
+    // that exact task resubmits it.
+    await state.atomicJSON(file,{status:'task-needs-attention',receiptFile:file,taskIds:['cut-task']});
+    backend={phase:'failed',regenerate:'confirm'};
+    await prepareTextStage(runtime,call,state,directory,'script','first');assert.equal(created,1);
+    const confirming=taskId=>({stage:'script',value:{retryTasks:[{nodeId:'script',taskId}]}});
+    await prepareTextStage(runtime,call,state,directory,'script','first',confirming('older-task'));assert.equal(created,1);
+    await prepareTextStage(runtime,call,state,directory,'script','first',{...confirming('cut-task'),stage:'director'});assert.equal(created,1);
+    await prepareTextStage(runtime,call,state,directory,'script','first',confirming('cut-task'));assert.equal(created,2);
   }finally{assert.equal(dirname(resolve(directory)),resolve(tmpdir()));await rm(directory,{recursive:true,force:true});}
 });
 
@@ -628,7 +552,7 @@ test('reference nodes are independent upload drafts and survive switching the so
   assert.throws(() => validateReferences(doc,'voices',[{nodeId:'face',role:'A'}]), /类型/);
 });
 
-test('faces go only to their own asset images; replacing voices updates only unsubmitted matching segments', async () => {
+test('faces go only to their own asset images', async () => {
   let doc = fixture();
   for (const [id, type] of [['face-A','image'],['face-B','image'],['voice-A','audio'],['voice-B','audio'],['voice-new','audio']]) doc.nodes.push({ id, type, metadata:{ storageKey:'resource:'+id } });
   get(doc,'recognition').metadata.pluginData = { redrawMode: {
@@ -642,28 +566,15 @@ test('faces go only to their own asset images; replacing voices updates only uns
   await assetExecutor(runtime,'characterPlan',doc,workflowBinding(doc));
   const images=doc.nodes.filter(n=>n.metadata?.redrawAssetItem);
   assert.deepEqual(images.map(n=>n.metadata.referenceNodeIds),[['face-A'],['face-B']]);
-  doc.nodes.push({id:'segment',type:'video',metadata:{composerContent:'A说话',referenceNodeIds:[images[0].id]}});
-  await syncVoiceReferences(runtime,'segment');
-  assert.deepEqual(get(doc,'segment').metadata.referenceNodeIds,[images[0].id,'voice-A']);
-  workflowBinding(doc).controller.metadata.pluginData.redrawMode.voices=[{nodeId:'voice-new',role:'A'}];
-  doc.connections=doc.connections.filter(edge=>!(edge.toNodeId==='video'&&edge.fromNodeId.startsWith('voice-')));
-  doc=attachReferences(doc,'voices',['voice-new']);
-  await syncVoiceReferences(runtime,'segment');
-  assert.deepEqual(get(doc,'segment').metadata.referenceNodeIds,[images[0].id,'voice-new']);
-  assert(!doc.connections.some(e=>e.toNodeId==='segment'&&e.fromNodeId==='voice-A'));
-  get(doc,'segment').metadata.taskId='accepted';
-  workflowBinding(doc).controller.metadata.pluginData.redrawMode.voices=[];
-  await syncVoiceReferences(runtime,'segment');
-  assert.deepEqual(get(doc,'segment').metadata.referenceNodeIds,[images[0].id,'voice-new']);
 });
 
 test('single-step missing input fails on that step and does not run upstream or advance to another file', async () => {
   const {runtime,doc,executions,imports}=fakeRuntime();
   runtime.validateStep=(canvas,stage)=>{const missing=missingStepInputs(canvas,stage);if(missing.length)throw flowFault('step-input','请先完成：'+missing.map(s=>labels[s]).join('、'));};
-  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,operationId:'blocked',stage:'script'},runtime), /内容还原/);
+  await assert.rejects(executeWorkflow({action:'run',canvasId:doc.id,operationId:'blocked',stage:'script'},runtime), /故事改写/);
   assert.deepEqual(executions,[]); assert.deepEqual(imports,[]);
   assert.equal(get(doc,'recognition').metadata.pluginData.redrawRun.steps.script.status,'failed');
-  get(doc,'restoration').metadata={content:'完整还原',taskOutcome:{phase:'ready'}};
+  get(doc,'rewrite').metadata={content:'完整改写',taskOutcome:{phase:'ready'}};
   await executeWorkflow({action:'run',canvasId:doc.id,operationId:'fixed',stage:'script'},runtime);
   assert.deepEqual(executions.map(e=>e.stage),['script']); assert.deepEqual(imports,[]);
 });
@@ -681,4 +592,36 @@ test('directory selection validates real folders, reports natural-order video co
     const privateFailure=publicFailure(new Error('https://upstream.invalid?api_key=private secret'));
     assert(!privateFailure.message.includes('private')); assert(!privateFailure.message.includes('upstream'));
   } finally { assert.equal(dirname(resolve(directory)),resolve(tmpdir())); await rm(directory,{recursive:true,force:true}); }
+});
+
+test('by default 一键开始 runs straight through to the video without stopping for review', async () => {
+  const {runtime,doc,executions}=fakeRuntime();runtime.sources=async()=>[null];
+  const run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'straight'},runtime);
+  assert.equal(run.status,'succeeded');assert.equal(run.waiting,undefined);
+  assert.equal(executions.at(-1).stage,'video');
+});
+
+test('with review stops on, 一键开始 stops after the script; a single step meanwhile keeps the review open for the next start', async () => {
+  const {runtime,doc,executions}=fakeRuntime();runtime.sources=async()=>[null];
+  const control=get(doc,'recognition');
+  control.metadata.pluginData={...control.metadata.pluginData,redrawMode:{...control.metadata.pluginData?.redrawMode,reviewStops:true}};
+  const stages=()=>executions.map(e=>e.stage);
+  let run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'r0'},runtime);
+  assert.equal(run.status,'waiting');assert.equal(run.error,'');
+  assert.match(run.waiting.message,/^分段剧本写好了/);
+  assert.deepEqual(stages(),['recognition','rewrite','script'],'nothing after the script starts before its review');
+  // A single step is the user's own choice: it runs and does not wait.
+  run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'one',stage:'characters'},runtime);
+  assert.equal(run.status,'succeeded');
+  assert.deepEqual(stages().slice(3),['characters']);
+  // The next start approves the script and stops after the prompts, before any image.
+  run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'r1'},runtime);
+  assert.match(run.waiting.message,/^人物、场景、道具和关键帧提示词写好了/);
+  assert(!stages().some(stage=>stage.endsWith('Images')));
+  assert(stages().includes('keyframePrompts'));
+  // A script rerun after its approval is reviewed again before the run goes on.
+  get(doc,'script').metadata.composerContent='改过的剧本规则';
+  run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'r2'},runtime);
+  assert.equal(run.waiting.review,0);
+  assert.equal(stages().filter(stage=>stage==='script').length,2);
 });

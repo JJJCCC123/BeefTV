@@ -4,25 +4,34 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadTemplate } from './template.mjs';
 import { inputsOf, workflowBinding, settingsPatch, labels, nodeConfiguration, stageState, missingStepInputs } from './model.mjs';
 import { replaceRun } from './runner-core.mjs';
-import { assetExecutor, refreshAssetHandoff } from './runtime-assets.mjs';
-import { recognizeSource, recognitionNode } from './runtime-recognition.mjs';
-import { hash, importFile, retryingClient, serialExecutor } from './shared.mjs';
+import { assetExecutor } from './runtime-assets.mjs';
+import { recognizeDirect, recognitionNode, timelineInstruction } from './recognition-direct.mjs';
+import { hash, importFile, retryingClient, serialExecutor, startPacer } from './shared.mjs';
 import { generationExecutor } from './runtime-generation.mjs';
-import { executeVideos, completeMatching } from './runtime-videos.mjs';
+import { executeVideos } from './runtime-videos.mjs';
 import { h3Connection } from './runtime-h3.mjs';
 import { configureVideo, videoModels, videoModelDefaults } from './video-settings.mjs';
 import { releaseVideoMemory } from './runtime-local.mjs';
 import { readVideoParameters } from './video-parameters.mjs';
 import { executeTextStage } from './runtime-text.mjs';
-import { attachReferences, referenceNodes, validateReferences, syncVoiceReferences, validateReferenceConfiguration } from './references.mjs';
+import { applyInstruction, executeStoryStage, normalizeStoryOutput } from './runtime-story.mjs';
+import { extractionInstructions } from './asset-prompts.mjs';
+import { storyPlan, storyStages } from './story-instruction.mjs';
+import { resolveSegmentLength } from './segment-script.mjs';
+import { attachReferences, referenceNodes, validateReferences, validateReferenceConfiguration } from './references.mjs';
+import { executeKeyframes } from './runtime-segments.mjs';
 import { sourceFiles, archiveSource, archiveDirectory } from './source-directory.mjs';
 import { videoLimit } from './source-batch.mjs';
 import { uploadSource } from './source-upload.mjs';
-import { enableAction } from './action.mjs';
 import { flowFault } from './faults.mjs';
 import { validateTextOutput } from './text-validation.mjs';
 import { revisionCheckedClient, updateCurrentDocument } from './canvas-write.mjs';
-import { configureStoryRewrite } from './story-routing.mjs';
+import { configureStoryRewrite, rewriteMode, storyInputStage } from './story-routing.mjs';
+
+// A self-configured image channel returns each image inside its own request's response; a burst of requests sent
+// together was lost together (charged upstream, nothing returned). New images of a run, asset images and keyframes
+// together, therefore go out at least this far apart; earlier ones keep running. The backend's channel cap still applies.
+const imageInterval = 10_000;
 
 export async function createRuntime(boot, injected, { signal } = {}) {
   const base = boot.skills['manju-hit-redraw'];
@@ -37,25 +46,18 @@ export async function createRuntime(boot, injected, { signal } = {}) {
   if (normalize(await realpath(config.dataDir)) !== normalize(await realpath(boot.dataDir))) throw flowFault('connection-workspace', '拉片技能连接的工作区与当前软件不同，请先更新技能连接。');
   const connection = injected || await state.connection(task);
   const client = retryingClient(revisionCheckedClient(connection), delay);
-  const exclusive = serialExecutor();
+  const exclusive = serialExecutor(), paceImage = startPacer(imageInterval, ms => runtime.delay(ms));
   const step = await importFile(join(base, 'scripts/canvas-step.mjs'));
-  let assetSync;
   const checkStopped = () => { if (signal?.aborted) throw flowFault('flow-stopped', '已停止执行，已受理任务和结果保留。'); };
   const runtime = {
-    boot, task, client, config, exclusive, signal, checkStopped,
+    boot, task, client, config, exclusive, paceImage, signal, checkStopped,
     videoParameters: (doc, template, catalog) => readVideoParameters(runtime, doc, template, catalog),
-    fitVideoReferences: async (ids, limit, assets) => {
-      const { fitPropReferences } = await importFile(join(base, 'scripts/canvas-videos.mjs'));
-      return fitPropReferences(ids, limit, assets);
-    },
     delay: async ms => {
       checkStopped();
       try { await delay(ms, undefined, { signal }); }
       catch (error) { checkStopped(); throw error; }
     },
     close: async () => { if (!injected) await connection.close(); },
-    refreshAssets: async executionId => refreshAssetHandoff(runtime,
-      (await (assetSync ||= importFile(join(base, 'scripts/canvas-assets.mjs')))).refreshMatchingAssets, executionId),
     read: async (canvasId = task.canvasId) => {
       const { canvas } = await client.call('canvas.get', { canvasId });
       if (canvas?.id !== task.canvasId) throw new Error('当前画布身份不一致');
@@ -87,20 +89,42 @@ export async function createRuntime(boot, injected, { signal } = {}) {
       const binding = workflowBinding(doc);
       if (!binding) throw flowFault('mode-missing', '请先加载模式。');
       if (kind === 'rewrite') {
-        const next = configureStoryRewrite(doc, binding, value?.enabled);
-        await runtime.commit(doc, next);
-        return { enabled: value.enabled, nodeId: binding.stages.rewrite.id };
+        const enabled = value?.enabled ?? storyInputStage(binding.controller, binding.stages) === 'rewrite';
+        await runtime.commit(doc, configureStoryRewrite(doc, binding, enabled, value?.mode));
+        return { enabled, mode: value?.mode, nodeId: binding.stages.rewrite.id };
+      }
+      if (kind === 'segment-length') {
+        const length = { preset: value?.preset, ...(value?.preset === 'custom' ? { min: Number(value.min), max: Number(value.max) } : {}) };
+        try { resolveSegmentLength(length); } catch (error) { throw flowFault('segment-length', error.message); }
+        await runtime.patch(doc, [settingsPatch(binding.controller, { segmentLength: length })]);
+        return length;
+      }
+      if (kind === 'trial-segments') {
+        const segments = [...new Set((value?.segments || []).map(Number))].sort((a, b) => a - b);
+        if (segments.some(index => !Number.isInteger(index) || index < 1)) throw flowFault('trial-segments', '试拍分段请填写段号，例如 3、7');
+        await runtime.patch(doc, [settingsPatch(binding.controller, { trialSegments: segments })]);
+        return { segments };
+      }
+      if (kind === 'review-stops') {
+        const enabled = value?.enabled === true;
+        await runtime.patch(doc, [settingsPatch(binding.controller, { reviewStops: enabled })]);
+        return { enabled };
+      }
+      if (kind === 'image-fallback') {
+        const model = typeof value?.model === 'string' ? value.model.trim() : '';
+        if (model) {
+          const [channel, name] = model.split('::'), { channels = [] } = await client.call('model.catalog', {});
+          if (!channels.some(c => c.id === channel && (c.models || []).some(m => (m?.modelKey || m?.id || m) === name))) {
+            throw flowFault('image-fallback', '备用出图模型不在模型目录里：' + model);
+          }
+        }
+        await runtime.patch(doc, [settingsPatch(binding.controller, { imageFallbackModel: model })]);
+        return { model };
       }
       if (kind === 'attach-references') {
         const next = attachReferences(doc, value?.kind, value?.nodeIds);
         await runtime.commit(doc, next);
         return { nodeIds: value.nodeIds };
-      }
-      if (kind === 'action') {
-        const prompt = await readFile(new URL('./assets/action-prompt.txt', import.meta.url), 'utf8');
-        const next = enableAction(doc, prompt);
-        await runtime.commit(doc, next);
-        return { nodeId: workflowBinding(next).stages.action.id };
       }
       if (kind === 'video') {
         return configureVideo(runtime, doc, binding.stages.video, value);
@@ -188,14 +212,15 @@ export async function createRuntime(boot, injected, { signal } = {}) {
       inputsOf(doc, node).map(n => [n.id, n.metadata?.content, n.metadata?.storageKey, n.metadata?.taskId]),
       inputsOf(doc, workflowBinding(doc).controller).filter(n => n.type === 'video').map(n => n.metadata?.storageKey),
       stage === 'recognition' ? null : workflowBinding(doc).controller.metadata.redrawWorkflow.executionId,
-      ['characters', 'voices'].map(kind => referenceNodes(doc, kind).map(ref => [ref.nodeId, ref.role, ref.node.metadata?.storageKey, ref.node.metadata?.content]))]),
+      ['characters', 'voices'].map(kind => referenceNodes(doc, kind).map(ref => [ref.nodeId, ref.role, ref.node.metadata?.storageKey, ref.node.metadata?.content])),
+      storySettings(doc, stage)]),
     delivered: async (doc, stage) => {
       if (stage === 'delivery') {
         const controller = workflowBinding(doc).controller, receipt = controller.metadata.pluginData?.redrawDelivery;
         return Boolean(receipt?.status === 'succeeded' && receipt.executionId === controller.metadata.redrawWorkflow.executionId && receipt.savedPath);
       }
       if (stageState(doc, stage).status !== 'succeeded') return false;
-      if (['script','storyboard','action'].includes(stage)) {
+      if (storyStages.includes(stage)) {
         try { validateTextOutput(doc, stage); }
         catch (error) { if (['text-incomplete','text-no-artifact'].includes(error.flowCode)) return false; throw error; }
       }
@@ -204,15 +229,15 @@ export async function createRuntime(boot, injected, { signal } = {}) {
     validateStep: (doc, stage) => {
       const missing = missingStepInputs(doc, stage);
       if (missing.length) throw flowFault('step-input', '请先完成：' + missing.map(key => labels[key]).join('、'));
-      if (stage === 'storyboard') validateTextOutput(doc, 'script');
       if (['characterPlan','characterImages'].includes(stage)) validateReferenceConfiguration(doc, 'characters');
       if (stage === 'video') validateReferenceConfiguration(doc, 'voices');
     },
     execute: async (stage, intent) => {
       checkStopped();
       const doc = await runtime.read(), binding = workflowBinding(doc);
-      if (stage === 'recognition') return recognizeSource(runtime, doc, binding, intent);
+      if (stage === 'recognition') return recognizeDirect(runtime, doc, binding, intent);
       if (stage.endsWith('Plan') || stage.endsWith('Images')) return assetExecutor(runtime, stage, doc, binding, intent);
+      if (stage === 'keyframes') return executeKeyframes(runtime, intent);
       if (stage === 'video') return executeVideos(runtime, intent?.stopped, intent);
       if (stage === 'delivery') {
         const executionId = binding.controller.metadata.redrawWorkflow.executionId;
@@ -230,30 +255,42 @@ export async function createRuntime(boot, injected, { signal } = {}) {
           await runtime.delay(2000);
         }
       }
-      const delivered = await executeTextStage(runtime, step, state, directory, stage, intent);
-      return stage === 'matching' ? completeMatching(runtime, delivered) : delivered;
+      if (storyStages.includes(stage)) return executeStoryStage(runtime, step, state, directory, stage, intent);
+      if (extractionInstructions[stage]) await applyInstruction(runtime, stage, extractionInstructions[stage]);
+      return executeTextStage(runtime, step, state, directory, stage, intent);
     },
     bind: async doc => {
       const binding = workflowBinding(doc), files = await state.locations(task);
       const current = { binding: await state.readJSON(files.bindingFile) };
-      const allowed = ['recognition','restoration','rewrite','script','action','characters','scenes','props','storyboard','matching'];
+      const allowed = ['recognition','rewrite','script','characters','scenes','props','keyframePrompts','director'];
       const stages = Object.fromEntries(allowed.filter(s => binding.stages[s]).map(s => [s, { nodeId: binding.stages[s].id }]));
       if (JSON.stringify(current.binding?.stages) !== JSON.stringify(stages)) await step.execute({ ...task, op: 'bind', expectedRevision: current.binding?.revision || 0, stages }, client);
     },
+    normalizeText: stage => normalizeStoryOutput(runtime, stage),
     generate: async (id, kind) => runtime.collectGeneration(await runtime.submitGeneration(id, kind)),
-    addVoiceReferences: id => exclusive(async () => {
-      checkStopped();
-      return syncVoiceReferences({ ...runtime, commit: runtime.commitUnlocked }, id);
-    }),
   };
   Object.assign(runtime, generationExecutor(runtime, state, directory));
   return runtime;
+}
+
+// Settings and the program's own request decide what a recognition or story step must produce: a change to
+// either re-runs the step, which an unchanged node and unchanged inputs would otherwise skip.
+function storySettings(doc, stage) {
+  const binding = workflowBinding(doc);
+  if (stage === 'recognition') return timelineInstruction;
+  if (!storyStages.includes(stage)) return null;
+  let rules;
+  try { rules = storyPlan(doc, binding, stage).instruction; } catch (error) { rules = error.message; }
+  if (stage === 'rewrite') return [rewriteMode(binding.controller), rules];
+  if (stage === 'script') return [binding.settings.segmentLength || null, binding.stages.video?.metadata?.model || null, rules];
+  return [binding.settings.trialSegments || [], rules];
 }
 
 export function resetSource(doc, binding, source, resource, file) {
   const old = binding.controller.metadata.redrawWorkflow.executionId;
   const owned = new Set(doc.nodes.filter(n => n.metadata?.redrawOutput?.controllerNodeId === binding.controller.id
     || n.metadata?.redrawAssetItem?.controllerNodeId === binding.controller.id
+    || n.metadata?.redrawCrop?.controllerNodeId === binding.controller.id
     || (old && n.metadata?.executionId === old) || (old && n.metadata?.shotAnalysisExecutionId === old)).map(n => n.id));
   const fixed = new Set([...Object.values(binding.stages).map(n => n.id),
     ...doc.nodes.filter(n => n.metadata?.redrawPersistent === true).map(n => n.id),
@@ -281,12 +318,12 @@ export function resetSource(doc, binding, source, resource, file) {
     }
     if (node.id !== source.id && Object.values(binding.stages).some(n => n.id === node.id)) {
       const m = node.metadata;
-      for (const key of ['taskId','taskOutcome','taskStatus','taskClientOperationId','generationSubmissionState','previewContent','storageKey','shotAnalysisInput','shotAnalysisState','redrawAssetHandoff','redrawMatchingAssets','redrawSourceTaskId','redrawRunId','generationPreflightError','laoliStageReceipt','redrawOutput']) delete m[key];
+      for (const key of ['taskId','taskOutcome','taskStatus','taskClientOperationId','generationSubmissionState','previewContent','storageKey','shotAnalysisInput','shotAnalysisState','redrawAssetHandoff','redrawMatchingAssets','redrawSourceTaskId','redrawRunId','generationPreflightError','redrawOutput']) delete m[key];
       if (!preserveContent.has(node.id)) delete m.content;
       m.status = 'idle';
       m.referenceNodeIds = (m.referenceNodeIds || []).filter(id => !remove.has(id));
       if (m.storyboardAssetMatchSetup) m.storyboardAssetMatchSetup = { ...m.storyboardAssetMatchSetup, assets: [] };
-      if (node.id === binding.controller.id) { delete m.redrawWorkflow.executionId; m.redrawWorkflow.sourceResourceId = resource.id; delete m.pluginData?.redrawDelivery; delete m.pluginData?.laoliApprovals; }
+      if (node.id === binding.controller.id) { delete m.redrawWorkflow.executionId; m.redrawWorkflow.sourceResourceId = resource.id; delete m.pluginData?.redrawDelivery; }
     }
   }
   return next;

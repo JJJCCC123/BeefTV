@@ -1,15 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { executeWorkflow } from '../runner-core.mjs';
 import { assetExecutor } from '../runtime-assets.mjs';
 import { generationExecutor } from '../runtime-generation.mjs';
 import { labels, workflowBinding, stageState } from '../model.mjs';
 import { serialExecutor, retryingClient } from '../shared.mjs';
 import { retryOperation } from '../retry.mjs';
-import { recognizeSource } from '../runtime-recognition.mjs';
 import { failedImageTargets } from '../image-retry.mjs';
 
 function fixture() {
@@ -28,8 +24,8 @@ function fixture() {
   return { doc, runtime, run: stage => executeWorkflow({ action: 'run', canvasId: doc.id, stage, operationId: crypto.randomUUID() }, runtime) };
 }
 
-test('every visible step retries three failures, succeeds on attempt four and reuses that result', async t => {
-  for (const stage of Object.keys(labels)) await t.test(stage, async () => {
+test('every runnable step retries three failures, succeeds on attempt four and reuses that result', async t => {
+  for (const stage of Object.keys(labels).filter(key => !['video', 'delivery'].includes(key))) await t.test(stage, async () => {
     const { runtime, run } = fixture();
     const intents = [];
     runtime.execute = async (_, intent) => {
@@ -52,15 +48,15 @@ test('validation is retried on the selected step and retry exhaustion stops down
   let checks = 0, executions = 0;
   runtime.validateStep = async () => { if (++checks < 4) throw new Error('上游仍在保存'); };
   runtime.execute = async () => { executions++; return {}; };
-  assert.equal((await run('matching')).steps.matching.attempt, 4);
+  assert.equal((await run('script')).steps.script.attempt, 4);
   assert.equal(executions, 1);
   runtime.validateStep = async () => { checks++; throw new Error('上游仍缺少内容'); };
-  await assert.rejects(run('video'), /上游仍缺少内容/);
+  await assert.rejects(run('characters'), /上游仍缺少内容/);
   assert.equal(checks, 8);
   assert.equal(executions, 1);
   const result = doc.nodes[1].metadata.pluginData.redrawRun;
-  assert.equal(result.steps.video.attempt, 4);
-  assert.equal(result.steps.matching.status, 'succeeded');
+  assert.equal(result.steps.characters.attempt, 4);
+  assert.equal(result.steps.script.status, 'succeeded');
   assert.equal(result.status, 'failed');
 });
 
@@ -87,7 +83,7 @@ test('recovering the same run retains retry exhaustion; a new explicit run start
 function imageRuntime(failure) {
   const setup = fixture(), { runtime, doc } = setup, submissions = new Map(), waits = new Map(), files = new Map();
   Object.assign(runtime, {
-    exclusive: serialExecutor(), refreshAssets: async () => {},
+    exclusive: serialExecutor(),
     commitUnlocked: async (_, next) => { Object.assign(doc, structuredClone(next)); },
     assetRules: { parseAssets: () => [{ name: 'A' }, { name: 'B' }], planRules: () => '', parseAuthoredPlan: () => null,
       composeAssets: () => [{ name: 'A', prompt: 'A内容' }, { name: 'B', prompt: 'B内容' }] },
@@ -259,38 +255,4 @@ test('retry progress remains visibly running during backoff, including per-image
   assert.equal(stageState(doc, 'characterImages', { steps: { characterImages: { status: 'running', items: {
     a: { status: 'retrying', retryCount: 3 }, b: { status: 'succeeded', retryCount: 1 },
   } } } }).retryCount, 3);
-});
-
-
-test('MiMo retry passes its failed-batch resume flag while retaining the same current video', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'redraw-recognition-retry-'));
-  try {
-    await mkdir(join(directory, 'scripts')); await mkdir(join(directory, 'references'));
-    await writeFile(join(directory, 'scripts/capability.mjs'), "export const executeCapability = (task, config, client) => client.call('recognition', task);");
-    await writeFile(join(directory, 'references/recognition-rules.md'), '识别规则');
-    const { doc, runtime } = fixture(), tasks = [];
-    Object.assign(runtime, { boot: { skills: { 'ability-shot-analysis': directory } }, task: { directory },
-      client: { call: async (_, task) => { tasks.push(task); return { stage: 'incomplete', failed: 1 }; } } });
-    for (const attempt of [1, 2, 3, 4]) await assert.rejects(recognizeSource(runtime, doc, workflowBinding(doc), { attempt }), /未完整交付/);
-    assert.deepEqual(tasks.map(task => task.retryFailed), [false, true, true, true]);
-    assert.equal(new Set(tasks.map(task => task.sourceNodeId)).size, 1);
-  } finally { await rm(directory, { recursive: true, force: true }); }
-});
-
-test('MiMo unknown receipt pauses at its first attempt without spending three fake retries', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'redraw-recognition-hold-'));
-  try {
-    await mkdir(join(directory, 'scripts')); await mkdir(join(directory, 'references'));
-    await writeFile(join(directory, 'scripts/capability.mjs'), "export const executeCapability = (task, config, client) => client.call('recognition', task);");
-    await writeFile(join(directory, 'references/recognition-rules.md'), '识别规则');
-    const { doc, runtime } = fixture(); let calls = 0;
-    Object.assign(runtime, { boot: { skills: { 'ability-shot-analysis': directory } }, task: { directory },
-      client: { call: async () => { calls++; return { stage: 'incomplete', uncertain: 1 }; } } });
-    const state = {};
-    await assert.rejects(retryOperation(attempt => recognizeSource(runtime, doc, workflowBinding(doc), { attempt }), { state }),
-      error => error.retryable === false && error.flowCode === 'recognition-uncertain');
-    assert.equal(calls, 1);
-    assert.equal(state.attempt, 1); assert.equal(state.retryCount, 0);
-    assert.equal(state.exhausted, undefined);
-  } finally { await rm(directory, { recursive: true, force: true }); }
 });

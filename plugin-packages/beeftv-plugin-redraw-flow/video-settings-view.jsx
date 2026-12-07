@@ -12,6 +12,7 @@ return function VideoSettings({ node, initialMode, Modal, busy, videoOptions, h3
   const [reload, setReload] = useState(0);
   const [releasing, setReleasing] = useState(false), [notice, setNotice] = useState('');
   const [secondPass, setSecondPass] = useState(node.metadata.providerOptions?.['local-h3-ref2va']?.secondPass === true);
+  const [polish, setPolish] = useState(node.metadata.providerOptions?.['hi-run-h3']?.optimizePrompt === true);
   const releasePending = useRef(false);
   const routeChosen = useRef(Boolean(initialMode));
   const currentModel = useRef(node.metadata.model);
@@ -23,6 +24,7 @@ return function VideoSettings({ node, initialMode, Modal, busy, videoOptions, h3
     routeChosen.current = Boolean(initialMode);
     setMode(initialMode || models?.find(model => model.key === node.metadata.model)?.mode || videoMode(node.metadata.model)); setNative({}); setClient({});
     setSecondPass(node.metadata.providerOptions?.['local-h3-ref2va']?.secondPass === true);
+    setPolish(node.metadata.providerOptions?.['hi-run-h3']?.optimizePrompt === true);
   }, [nodeKey]);
   useEffect(() => {
     const version = ++sequence.current;
@@ -62,7 +64,8 @@ return function VideoSettings({ node, initialMode, Modal, busy, videoOptions, h3
     okButtonProps={{ disabled: loading || !ready || busy || saving || releasing }} onOk={async () => {
       if (saving || busy || releasing || !ready || loading) return;
       setSaving(true); setError('');
-      try { if (await save(mode === 'client' ? client : { model, ...(selected?.protocol === 'local-h3-ref2va' ? { secondPass } : {}) }) && mounted.current) close(); }
+      try { if (await save(mode === 'client' ? client : { model, ...(selected?.protocol === 'local-h3-ref2va' ? { secondPass } : {}),
+        ...(selected?.protocol === 'hi-run-h3' ? { polish } : {}) }) && mounted.current) close(); }
       catch (cause) { if (mounted.current) setError(cause.message); }
       finally { if (mounted.current) setSaving(false); }
     }}>
@@ -83,10 +86,15 @@ return function VideoSettings({ node, initialMode, Modal, busy, videoOptions, h3
           {!selected && <option value="">{choices.length ? '请选择模型' : '尚未配置此类视频服务'}</option>}
           {choices.map(model => <option key={model.key} value={model.key}>{model.channel} · {model.label}</option>)}
         </select></label>}
-      {!loading && mode === 'local' && selected?.protocol === 'local-h3-ref2va' && <div className="redraw-flow-local-refinement">
+      {!loading && mode === 'local' && selected?.protocol === 'local-h3-ref2va' && <div className="redraw-flow-video-switch">
         <div><span>720p 二采精修</span><p>开启会增加生成时间，仅影响新提交的任务。</p></div>
         <button type="button" role="switch" aria-label="720p 二采精修" aria-checked={secondPass} aria-pressed={secondPass}
           disabled={saving || busy || releasing} onClick={() => setSecondPass(value => !value)}>{secondPass ? '开启' : '关闭'}</button>
+      </div>}
+      {!loading && mode === 'api' && selected?.protocol === 'hi-run-h3' && <div className="redraw-flow-video-switch">
+        <div><span>官方提示词润色</span><p>H3 云端先把提示词整理成它的格式再生成，仅影响新提交的任务。</p></div>
+        <button type="button" role="switch" aria-label="官方提示词润色" aria-checked={polish} aria-pressed={polish}
+          disabled={saving || busy} onClick={() => setPolish(value => !value)}>{polish ? '开启' : '关闭'}</button>
       </div>}
       <p>新分镜使用所选通道，已有任务从原通道取回。</p>
       {visibleError && <p role="alert" className="redraw-flow-error">{visibleError}</p>}

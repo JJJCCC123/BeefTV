@@ -4,12 +4,12 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { createRuntime } from '../runtime.mjs';
+import { extractionInstructions } from '../asset-prompts.mjs';
 
-test('real text runtime submits a whole multi-episode V8 once and resumes each original parallel task', { timeout: 3000 }, async () => {
+test('real text runtime submits each parallel extraction once and resumes each original task', { timeout: 3000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'redraw-text-runtime-'));
-  const stages = ['characters', 'scenes', 'props', 'storyboard', 'action'];
+  const stages = ['characters', 'scenes', 'props'];
   const script = '第一集\n片段 1-1\n场：门口·日·内\n甲：“先开门。”\n\n第二集\n片段 2-1\n场：屋里·日·内\n乙：“请坐。”\n\n第三集\n片段 3-1\n场：屋里·夜·内\n甲：“再见。”\n△ 他关灯离开。';
-  const storyboard = '【视频编号01】\n【声音与台词】\n甲：“先开门。”\n【视频编号02】\n【声音与台词】\n乙：“请坐。”\n【视频编号03】\n【声音与台词】\n甲：“再见。”\n【画面】\n他关灯离开。';
   try {
     const skill = join(root, 'skill'), analysis = join(root, 'analysis');
     await mkdir(join(skill, 'scripts'), { recursive: true });
@@ -50,6 +50,8 @@ test('real text runtime submits a whole multi-episode V8 once and resumes each o
         assert.equal(node.metadata.prompt, '用户完整规则');
         assert.equal(doc.nodes.find(node => node.id === 'script').metadata.content, script);
         if (!receipts.has(stage)) {
+          // The scene note is on the node before anything is submitted.
+          if (stage === 'scenes') assert.match(node.metadata.generationInstruction, /只是视频生成单位，不是场景段落/);
           receipts.set(stage, { status: 'prepared', receiptFile: join(root, stage + '.json') });
           events.push(stage + ':prepare');
         }
@@ -69,7 +71,7 @@ test('real text runtime submits a whole multi-episode V8 once and resumes each o
       assert.equal(op, 'collect');
       const receipt = receipts.get(stage);
       if (events.filter(event => event.endsWith(':submit')).length < stages.length) return receipt;
-      node.metadata.content = stage === 'storyboard' ? storyboard : stage === 'action' ? script : '完整结果';
+      node.metadata.content = '完整结果-' + stage;
       node.metadata.taskOutcome = { phase: 'ready', regenerate: 'allowed' };
       receipt.status = 'delivered-unreviewed';
       return receipt;
@@ -88,12 +90,12 @@ test('real text runtime submits a whole multi-episode V8 once and resumes each o
       assert.equal(doc.nodes.find(node => node.id === stage).metadata.model, 'chosen-model');
       assert.equal(doc.nodes.find(node => node.id === stage).metadata.taskId, 'task-' + stage);
       assert.equal(doc.nodes.find(node => node.id === stage).metadata.composerContent, '用户完整规则');
-      assert.equal(doc.nodes.find(node => node.id === stage).metadata.generationInstruction, undefined);
+      assert.equal(doc.nodes.find(node => node.id === stage).metadata.generationInstruction, stage === 'scenes' ? extractionInstructions.scenes : undefined);
     }
     assert.deepEqual(doc.nodes.find(node => node.id === 'script'), original.nodes[1]);
     assert.deepEqual(doc.nodes.at(-1), original.nodes.at(-1));
-    assert.equal(doc.nodes.find(node => node.id === 'storyboard').metadata.content, storyboard);
-    assert.deepEqual(results[stages.indexOf('storyboard')].taskIds, ['task-storyboard']);
+    assert.equal(doc.nodes.find(node => node.id === 'props').metadata.content, '完整结果-props');
+    assert.deepEqual(results[stages.indexOf('props')].taskIds, ['task-props']);
     await Promise.all(stages.map(stage => runtime.execute(stage, { receiptId: 'original-' + stage })));
     assert.equal(events.length, stages.length * 2, 'resuming accepted receipts must not submit again');
     await runtime.close();

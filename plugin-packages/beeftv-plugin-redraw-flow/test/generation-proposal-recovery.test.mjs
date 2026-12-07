@@ -21,7 +21,7 @@ function fixture(kind, scope, failure) {
     return { taskIds: ['accepted-task'] };
   } } };
   const executor = generationExecutor(runtime, state, 'receipts');
-  return { files, proposals, submissions, submit: () => executor.submitGeneration(node.id, kind, { scope }) };
+  return { node, files, proposals, submissions, submit: () => executor.submitGeneration(node.id, kind, { scope }) };
 }
 
 for (const [kind, scope] of [['image', undefined], ['text', 'input-basis']]) {
@@ -38,6 +38,19 @@ for (const [kind, scope] of [['image', undefined], ['text', 'input-basis']]) {
     assert.equal(f.submissions[1].expectedRevision, 2);
     await f.submit();
     assert.equal(f.submissions.length, 2, 'an accepted receipt survives subsequent resume');
+  });
+  test(`${kind} submits a rebuilt node afresh when its id still has the deleted node's receipt`, async () => {
+    const f = fixture(kind, scope, Object.assign(new Error('changed'), { reason: 'revision_conflict' }));
+    await assert.rejects(f.submit());
+    await f.submit();
+    assert.equal(f.submissions.length, 2);
+    // The node is deleted and rebuilt under the same id: it carries no task, only the old receipt remains.
+    f.node.metadata = { redrawOutput: { executionId: 'current' } };
+    const receipt = await f.submit();
+    assert.equal(f.submissions.length, 3, 'the rebuilt node is submitted, not handed the deleted node\'s task');
+    assert.equal(receipt.taskId, 'accepted-task');
+    await f.submit();
+    assert.equal(f.submissions.length, 3, 'its own accepted receipt then survives resume');
   });
   test(`${kind} replays an uncertain submission with its original operation and proposal`, async () => {
     const f = fixture(kind, scope, new Error('connection lost after sending'));

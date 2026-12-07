@@ -1,3 +1,10 @@
+// How the program's own input reads, for extraction steps whose authored rules count something it changes.
+// The scene rules count scene paragraphs; a "## 第NN段" is only a video-length cut, never a new paragraph.
+export const extractionInstructions = Object.freeze({
+  scenes: '输入的分段剧本按视频时长切成「## 第NN段」，这只是视频生成单位，不是场景段落：相邻几段在同一地点、同一时间、同一光线里接着发生，'
+    + '就是同一个连续场景段落，只算一个切场景，以剧本开头「## 场景」清单为准。「对应原文段落／分镜编号」写出这个切场景覆盖的全部段号，例如：第03—06段。',
+});
+
 // Parse the authored output format without changing its descriptions or prefixes.
 export function planRules(node) {
   return node?.metadata?.composerContent ?? node?.metadata?.prompt ?? '';
@@ -44,8 +51,24 @@ export function parseAssets(kind, content) {
     const positive = labelled(block, kind === 'scene' ? '图片生成提示词' : '道具提示词', kind === 'scene' ? '负面提示词' : '负面词');
     const negative = labelled(block, kind === 'scene' ? '负面提示词' : '负面词');
     if (!name || !positive || !negative) throw new Error('资产提示词不完整：' + name);
-    return { name, body: positive + '\n\n' + (kind === 'scene' ? '负面提示词：' : '负面词：') + '\n' + negative };
+    return { name, body: positive + '\n\n' + (kind === 'scene' ? '负面提示词：' : '负面词：') + '\n' + negative,
+      ...(kind === 'scene' ? { segments: coveredSegments(block) } : {}) };
   });
+}
+
+// "对应原文段落／分镜编号：第０３—０６段" → [3, 4, 5, 6]; the segments a scene cut covers link it to the script.
+export function coveredSegments(block) {
+  const ascii = text => text.replace(/[０-９]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0));
+  const line = ascii(block.match(/对应原文段落[^：:\n]*[：:]\s*([^\n]*)/)?.[1] || '').replace(/段\s*[至到~—–-]+\s*第/g, '—');
+  const found = new Set();
+  for (const [, body] of line.matchAll(/第([\d\s、，,和及至到~—–-]+)段/g)) {
+    for (const part of body.split(/[、，,和及]/)) {
+      const [from, to] = part.split(/[至到~—–-]+/).map(value => Number(value.trim()));
+      if (!Number.isInteger(from) || !part.trim()) continue;
+      for (let index = from; index <= (Number.isInteger(to) && to >= from ? to : from); index++) found.add(index);
+    }
+  }
+  return [...found];
 }
 
 export function composeAssets(kind, items, rules) {

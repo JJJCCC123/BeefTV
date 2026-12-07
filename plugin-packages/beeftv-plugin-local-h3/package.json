@@ -1,6 +1,6 @@
 {
   "name": "beeftv-plugin-local-h3",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "本地 H3 工作流与云端 H3 API，共用画布分镜与参考素材。",
   "type": "module",
   "keywords": [
@@ -21,6 +21,17 @@
     ],
     "contributes": {
       "providers": [
+        {
+          "id": "reelbox-h3",
+          "label": "ReelBox 云端 H3",
+          "module": "./reelbox.mjs",
+          "baseUrl": "https://h3.coolhs.com/api/v1",
+          "capabilities": ["video"],
+          "scopes": ["user.custom-channel", "canvas", "creation", "agent"],
+          "auth": { "type": "bearer" },
+          "requiresPublicMediaUrls": false,
+          "mediaTransport": { "image": "inline", "video": "inline", "audio": "inline" }
+        },
         {
           "id": "local-h3-tela",
           "label": "本地 H3 · Tela",

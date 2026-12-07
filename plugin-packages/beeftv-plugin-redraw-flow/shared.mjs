@@ -15,6 +15,16 @@ export function serialExecutor() {
   };
 }
 
+// Hands out start times at least `interval` ms apart, in call order, so a batch goes out as a steady stream.
+export function startPacer(interval, wait) {
+  let next = 0;
+  return () => {
+    const at = Math.max(Date.now(), next);
+    next = at + interval;
+    return at > Date.now() ? wait(at - Date.now()) : Promise.resolve();
+  };
+}
+
 // Replay only the SAME read or idempotent operation. A timeout never becomes a
 // fresh paid submission. The original client has its own transport diagnostics.
 export function retryingClient(client, delay) {

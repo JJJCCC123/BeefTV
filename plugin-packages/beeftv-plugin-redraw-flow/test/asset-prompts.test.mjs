@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAssets, composeAssets, planRules, parseAuthoredPlan } from '../asset-prompts.mjs';
+import { parseAssets, composeAssets, planRules, parseAuthoredPlan, coveredSegments } from '../asset-prompts.mjs';
 import { assetExecutor } from '../runtime-assets.mjs';
 
 test('original English and Chinese character fields retain descriptions, aliases and the exact prefix', () => {
@@ -26,6 +26,14 @@ test('repeated scene names remain separate, and scene wording is never rewritten
   assert(plans[1].prompt.includes('竖屏构图，夜景。'));
   const saved = plans.map((p,i)=>`## 图片节点 ${i+1}：${p.name}\n\n${p.prompt}`).join('\n\n');
   assert.deepEqual(parseAuthoredPlan(saved,items), plans);
+});
+
+test('a scene cut records which script segments it covers, in any common numbering', () => {
+  const [cut] = parseAssets('scene', '【切场景 01】\n场景名称：洗衣房\n对应原文段落／分镜编号：第０３—０６段\n图片生成提示词：\n洗衣房\n负面提示词：\n人物');
+  assert.deepEqual(cut.segments, [3, 4, 5, 6]);
+  assert.deepEqual(coveredSegments('对应原文段落 / 分镜编号：第01段、第02段，0—10秒'), [1, 2]);
+  assert.deepEqual(coveredSegments('对应原文段落：第7段至第8段'), [7, 8]);
+  assert.deepEqual(coveredSegments('场景名称：客舱'), []);
 });
 
 test('prop prompts keep all four views and do not require or add a plan prefix', () => {

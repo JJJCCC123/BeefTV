@@ -5,29 +5,24 @@ import {hash} from '../shared.mjs';
 import {generationExecutor} from '../runtime-generation.mjs';
 
 function fixture() {
-  const shots=[{id:'1:1',text:'【镜头1】\n构图：歌手和三位乐手同框。\n声音与台词：演唱：“原歌词。”'},
-    {id:'1:2',text:'【镜头2】\n画面进程：歌手抬手，乐队继续伴奏。'}];
-  const source='【视频编号01】\n'+shots.map(s=>s.text).join('\n\n');
-  const prompt='参考资产：@[node:face]\n\n'+source;
-  const node={id:'video',metadata:{composerContent:prompt,prompt,autoBatchDraft:{prompt},
-    videoSegmentPlan:{sourceV8NodeId:'v8',storyboardSourceHash:hash(source),sourceShots:shots,
-      internalShotIds:shots.map(s=>s.id),videoMotionPrompt:source}}};
-  return {node,doc:{nodes:[{id:'v8',metadata:{content:source}},node]}};
+  const script='## 第01段 · 开场\n| 秒 | 画面 | 台词 |\n| 3 | 女主推门 | 小满：“我回来了。” |';
+  const prompt='模板前缀\n\n<Subject 1> is 小满 in @[node:face]';
+  const node={id:'video',type:'video',metadata:{composerContent:prompt,prompt,redrawTemplateApplied:{prompt},
+    redrawSegment:{index:1,scriptHash:hash(script)}}};
+  const doc={nodes:[{id:'control',metadata:{redrawWorkflow:{executionId:'run',steps:[{stage:'script',nodeId:'script'}]}}},
+    {id:'script',metadata:{content:script}},node]};
+  return {node,doc};
 }
 
-test('full storyboard shots and the live canvas rules can pass through without changing the words',()=>{
+test('a segment video built from the current script passes unchanged',()=>{
   const {doc,node}=fixture();
-  assert.doesNotThrow(()=>assertVideoDraft(doc,node));
-  const prompt='本画布当前模型的附加规则\n\n'+node.metadata.prompt;
-  Object.assign(node.metadata,{prompt,composerContent:prompt,redrawTemplateApplied:{prompt}});
   assert.doesNotThrow(()=>assertVideoDraft(doc,node));
 });
 
-test('the actual native submission entry rejects a rewritten draft before asking for a generation proposal',async()=>{
+test('the actual native submission entry rejects an edited segment before asking for a generation proposal',async()=>{
   const {doc,node}=fixture();
-  doc.nodes.push({id:'control',metadata:{redrawWorkflow:{executionId:'run',steps:[]}}});
-  node.type='video';node.metadata.redrawOutput={executionId:'run'};
-  node.metadata.composerContent=node.metadata.prompt='改成另一首歌';
+  node.metadata.redrawOutput={executionId:'run'};
+  node.metadata.composerContent=node.metadata.prompt='改成另一段戏';
   let calls=0;
   const runtime={read:async()=>doc,client:{call:async()=>{calls++;throw new Error('unexpected paid boundary');}}};
   const executor=generationExecutor(runtime,{readJSON:async()=>null},'unused');
@@ -38,12 +33,13 @@ test('the actual native submission entry rejects a rewritten draft before asking
   assert.equal(calls,0,'original accepted tasks are collected, not resubmitted');
 });
 
-test('an old draft, changed upstream, rewritten shot or individually edited lyrics cannot submit',()=>{
+test('a draft from an older script, a missing script or a hand-edited prompt cannot submit',()=>{
   for(const change of [
-    ({node})=>delete node.metadata.videoSegmentPlan.storyboardSourceHash,
-    ({doc})=>doc.nodes[0].metadata.content+='\n用户改了分镜',
-    ({node})=>node.metadata.videoSegmentPlan.videoMotionPrompt=node.metadata.videoSegmentPlan.videoMotionPrompt.replace('歌手和三位乐手同框','歌手单人近景，乐手在画外'),
-    ({node})=>{node.metadata.prompt=node.metadata.composerContent=node.metadata.prompt.replace('原歌词','另一首歌');},
+    ({node})=>delete node.metadata.redrawSegment,
+    ({doc})=>doc.nodes[1].metadata.content+='\n用户改了剧本',
+    ({doc})=>{doc.nodes[1].metadata.content='';},
+    ({node})=>{node.metadata.prompt=node.metadata.composerContent='手改的提示词';},
+    ({node})=>{node.metadata.composerContent+='。';},
   ]) {
     const data=fixture();change(data);
     assert.throws(()=>assertVideoDraft(data.doc,data.node),{flowCode:'video-storyboard-changed'});

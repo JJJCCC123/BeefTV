@@ -36,6 +36,11 @@ test('model capabilities select a supported output without changing the source o
   assert.deepEqual(automaticVideoParameters({ width: 736, height: 1280 }, capability), { size: '9:16', vquality: '720p' });
   assert.deepEqual(automaticVideoParameters({ width: 1920, height: 1080 }, { ...capability, resolutions: ['720P'] }), { size: '16:9', vquality: '720P' });
   assert.throws(() => automaticVideoParameters({ width: 720, height: 1280 }, { ...capability, ratios: ['16:9'] }), /不支持原片画幅/);
+  // A resolution chosen on the canvas wins when the model offers it; otherwise the automatic one stays.
+  const offered = { ...capability, resolutions: ['480p', '720p', '1080p'] };
+  assert.deepEqual(automaticVideoParameters({ width: 1080, height: 1920 }, offered, '480p'), { size: '9:16', vquality: '480p' });
+  assert.deepEqual(automaticVideoParameters({ width: 1080, height: 1920 }, offered, '768p'), { size: '9:16', vquality: '1080p' });
+  assert.deepEqual(automaticVideoParameters({ width: 1080, height: 1920 }, offered, ''), { size: '9:16', vquality: '1080p' });
 });
 
 test('client parameters use the planned segment duration and detected format over old template fields', () => {

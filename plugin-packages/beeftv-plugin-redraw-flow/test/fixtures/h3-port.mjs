@@ -85,14 +85,14 @@ export async function h3Port(t) {
     const prompt = '参考 @[node:face]\n' + source;
     const template = { id: 'template', type: 'video', metadata: { model: 'app-h3::test-workflow', appH3: { audioMode: 'none' } } };
     let doc = { id: name, title: name, revision: 1, connections: [], nodes: [
-      { id: 'control', metadata: { redrawWorkflow: { executionId, steps: [{ stage: 'video', nodeId: template.id }] } } },
-      template, { id: 'v8', metadata: { content: source } },
+      { id: 'control', metadata: { redrawWorkflow: { executionId, steps: [{ stage: 'video', nodeId: template.id }, { stage: 'script', nodeId: 'script' }] } } },
+      template, { id: 'script', metadata: { content: source } },
       { id: 'face', type: 'image', metadata: { storageKey: 'resource:face', redrawOutput: { executionId } } },
       ...['1','2','3'].map(id => ({ id, title: '分镜' + id, type: 'video', metadata: {
-        model: template.metadata.model, prompt, composerContent: prompt, autoBatchDraft: { prompt },
+        model: template.metadata.model, prompt, composerContent: prompt, redrawTemplateApplied: { prompt },
         referenceNodeIds: ['face'], videoReferenceOrder: ['face'], redrawOutput: { executionId, stage: 'video' },
-        videoSegmentPlan: { durationSeconds: 3, outputSeconds: 3, videoLabel: id, sourceV8NodeId: 'v8', storyboardSourceHash: hash(source),
-          sourceShots: [{ id: '1:1', text: source }], internalShotIds: ['1:1'], videoMotionPrompt: source },
+        redrawSegment: { index: Number(id), scriptHash: hash(source) },
+        videoSegmentPlan: { durationSeconds: 3, outputSeconds: 3, videoLabel: id, referenceNodeIds: ['face'], videoMotionPrompt: source },
       } })),
     ] };
     const imported = [], observed = [];

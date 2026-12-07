@@ -116,7 +116,7 @@ test('an explicit voice is uploaded in its audio slot and never substituted with
   node.metadata.referenceNodeIds.push('voice');
   node.metadata.appH3 = { audioMode: 'reference' };
   const prompt = '音色参考 @[node:voice]\n' + node.metadata.prompt;
-  node.metadata.prompt = node.metadata.composerContent = node.metadata.autoBatchDraft.prompt = prompt;
+  node.metadata.prompt = node.metadata.composerContent = node.metadata.redrawTemplateApplied.prompt = prompt;
   await a.adapter.submitGeneration('1', ['1']);
   assert.equal(mock.items.length, 1);
   const { fields, files } = mock.items[0];

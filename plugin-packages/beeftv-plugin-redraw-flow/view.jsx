@@ -6,7 +6,8 @@ import { createVideoSettingsView } from './video-settings-view.jsx';
 import { videoModes } from './video-mode.mjs';
 import { failedImageTargets } from './image-retry.mjs';
 import { createDirectorySettingsView } from './directory-view.jsx';
-import { storyInputStage } from './story-routing.mjs';
+import { rewriteMode, storyInputStage } from './story-routing.mjs';
+import { segmentLengthPresets } from './segment-script.mjs';
 
 export function createRedrawFlowView(React, icons) {
 const { useState, useEffect } = React;
@@ -22,11 +23,14 @@ function RedrawFlowView(props) {
   const panelState = useFlowPanel(React, Boolean(config) || videoOpen || Boolean(retryConfirmation), props.dockHidden, props.initialOpen);
   const open = props.inline || panelState.open;
   const [referenceError, setReferenceError] = useState('');
+  const [customLength, setCustomLength] = useState();
   let binding = null, bindingError = '';
   try { binding = workflowBinding(canvas); } catch (e) { bindingError = e.message; }
   const settings = binding?.settings || {};
   const rewriteOn = binding && storyInputStage(binding.controller, binding.stages) === 'rewrite';
-  const running = run?.status === 'running';
+  const rewriteChoice = rewriteOn ? rewriteMode(binding.controller) : 'off';
+  const segmentLength = settings.segmentLength?.preset ? settings.segmentLength : { preset: 'perSecond' };
+  const running = run?.status === 'running', reviewing = run?.status === 'waiting' && run.waiting?.message;
   const failedImages = binding ? failedImageTargets(canvas, selected) : [];
   const executeSelected = () => {
     const tasks = failedImages.filter(item => item.regenerate === 'confirm');
@@ -48,9 +52,7 @@ function RedrawFlowView(props) {
     const state = stageState(canvas, key, run);
     const node = binding?.stages[key];
     return <div className="redraw-flow-step" data-state={state.status} key={key}>
-      <button type="button" className="redraw-flow-node" aria-label={labels[key]} aria-pressed={selected === key} disabled={key === 'action' && state.status === 'skipped' && props.busy} onClick={() => {
-        setSelected(key); if (key === 'action' && state.status === 'skipped') void props.enableAction();
-      }}
+      <button type="button" className="redraw-flow-node" aria-label={labels[key]} aria-pressed={selected === key} onClick={() => setSelected(key)}
         title={node ? `${node.title}\n模型：${node.metadata?.model || '未选择'}\n${node.metadata?.composerContent || node.metadata?.prompt || ''}` : state.detail}>
         {state.status === 'running' ? <LoaderCircle className="redraw-flow-spinner" size={13}/> : <span className="redraw-flow-light"/>}
         <span>{caption}</span>{state.status === 'running' && state.retryCount > 0 ? <small>重试{state.retryCount}/3</small>
@@ -66,18 +68,31 @@ function RedrawFlowView(props) {
     setReferenceError('');
     try { await props.addReference(kind); } catch (cause) { setReferenceError(cause.message); }
   };
-  const toggleRewrite = async () => {
+  const configureSetting = async (kind, value) => {
     setReferenceError('');
-    try { await props.configure('rewrite', { enabled: !rewriteOn }); }
-    catch (cause) { setReferenceError(cause.message); }
+    try { await props.configure(kind, value); return true; }
+    catch (cause) { setReferenceError(cause.message); return false; }
   };
+  const chooseRewrite = choice => void configureSetting('rewrite', choice === 'off' ? { enabled: false } : { enabled: true, mode: choice });
+  const chooseLength = preset => {
+    if (preset === 'custom') { setCustomLength({ min: segmentLength.min ?? 10, max: segmentLength.max ?? 15 }); return; }
+    setCustomLength(undefined); void configureSetting('segment-length', { preset });
+  };
+  const saveCustomLength = async () => {
+    if (await configureSetting('segment-length', { preset: 'custom', ...customLength })) setCustomLength(undefined);
+  };
+  const choices = (label, current, options, choose) => <span className="redraw-flow-choices" role="group" aria-label={label}>
+    {options.map(([value, caption, title]) => <button type="button" key={value} aria-pressed={current === value} title={title}
+      disabled={running || props.busy} onClick={() => choose(value)}>{caption}</button>)}
+  </span>;
   const panel = open && <section ref={panelState.panel} style={props.inline ? undefined : panelState.position} {...(props.inline ? {} : panelState.panelEvents)} className="redraw-flow-panel" data-inline={props.inline || undefined} aria-label={props.modeLabel || '当前画布流程'} data-canvas-keyboard-scope data-canvas-no-zoom data-canvas-wheel-scroll onWheel={e => e.stopPropagation()}>
       <header><strong>{props.modeLabel || '爆款转绘'}</strong><span title={run?.sourceName}>{run?.sourceName || (props.preview ? '' : '当前画布')}</span>
         {props.onSwitchMode && <button type="button" onClick={props.onSwitchMode} disabled={(props.preview && props.busy) || config || videoOpen || retryConfirmation}>切换模式</button>}
         <button type="button" onClick={() => void props.load()} disabled={running || props.busy}>加载模式</button>
-        {running ? <button type="button" disabled={props.stopping} onClick={() => void props.stop()}><Square size={12}/>{props.stopping ? '停止中…' : '停止执行'}</button> : <button type="button" className="redraw-flow-start" disabled={props.busy || !binding} onClick={() => void props.execute()}><Play size={13}/>一键开始</button>}
+        {running ? <button type="button" disabled={props.stopping} onClick={() => void props.stop()}><Square size={12}/>{props.stopping ? '停止中…' : '停止执行'}</button> : <button type="button" className="redraw-flow-start" disabled={props.busy || !binding} onClick={() => void props.execute()}><Play size={13}/>{reviewing ? '审核通过，继续' : '一键开始'}</button>}
       </header>
       {(referenceError || error) && <p role="alert" className="redraw-flow-error">{referenceError || error}</p>}
+      {reviewing && !error && <p role="status" className="redraw-flow-review">{run.waiting.message}</p>}
       {binding ? <>
         <nav aria-label="流程前置配置">
           <button type="button" data-config="directory" disabled={props.busy} onClick={() => configure('directory')} title={canvas.sourceDirectory || '选择本地视频文件夹'}><FolderOpen size={14}/>导入目录<span>{canvas.sourceDirectory ? props.sourceCount === undefined ? '已配置' : `${props.sourceCount}个视频` : '未配置'}</span></button>
@@ -90,12 +105,22 @@ function RedrawFlowView(props) {
           </span>}
         </nav>
         <div className="redraw-flow-lines">
-          <div className="redraw-flow-common">{stage('recognition')}{arrow}{stage('restoration')}{binding.stages.rewrite && <>
+          <div className="redraw-flow-common">{stage('recognition')}{binding.stages.rewrite && <>
             {arrow}{stage('rewrite')}
-            <button type="button" className="redraw-flow-rewrite-switch" aria-label="启用故事改写" aria-pressed={Boolean(rewriteOn)}
-              disabled={running || props.busy} onClick={() => void toggleRewrite()}
-              title={rewriteOn ? '剧本和资产使用改写稿；关闭后使用还原稿' : '已跳过改写，剧本和资产使用还原稿'}>{rewriteOn ? '已开启' : '已关闭'}</button>
-          </>}</div>
+            {choices('故事改写方式', rewriteChoice, [['off', '关闭', '不改写，分段剧本直接用识别结果'],
+              ['light', '轻度', '情节照原片，换人物、场景和措辞'], ['bold', '激进', '保住框架，重构情节，加新悬念或反转']], chooseRewrite)}
+          </>}{arrow}{stage('script')}
+            {choices('分段时长', customLength ? 'custom' : segmentLength.preset, [
+              ...Object.entries(segmentLengthPresets).map(([key, preset]) => [key, `${preset.label.slice(0, 2)} ${preset.min}—${preset.max}秒`, `${preset.label}的视频通道，每段 ${preset.min}—${preset.max} 秒`]),
+              ['custom', segmentLength.preset === 'custom' ? `自定义 ${segmentLength.min}—${segmentLength.max}秒` : '自定义', '自己填每段最短和最长秒数']], chooseLength)}
+            {customLength && <span className="redraw-flow-custom-length">
+              <input type="number" min="1" aria-label="每段最短秒数" value={customLength.min} onChange={e => setCustomLength({ ...customLength, min: e.target.value })}/>
+              <span>—</span>
+              <input type="number" min="1" aria-label="每段最长秒数" value={customLength.max} onChange={e => setCustomLength({ ...customLength, max: e.target.value })}/>
+              <span>秒</span>
+              <button type="button" disabled={running || props.busy} onClick={() => void saveCustomLength()}>保存</button>
+            </span>}
+          </div>
           <div className="redraw-flow-branches">
             <div className="redraw-flow-line redraw-flow-assets">
               <span className="redraw-flow-line-label">资产</span>
@@ -108,18 +133,18 @@ function RedrawFlowView(props) {
                   title="人物、场景、道具三类并行；每类按画布连线执行提取、方案和出图" onClick={() => void props.executeLane()}><Play size={12}/>执行资产线</button>
               </div>
             </div>
-            <div className="redraw-flow-line"><span className="redraw-flow-line-label">分镜</span>{stage('script')}{arrow}{stage('action', '动作可视化')}{arrow}{stage('storyboard')}{arrow}{stage('matching', '资产匹配')}{arrow}{stage('video')}{arrow}{stage('delivery')}</div>
+            <div className="redraw-flow-line"><span className="redraw-flow-line-label">视频</span>{stage('keyframePrompts')}{arrow}{stage('keyframes')}{arrow}{stage('director')}{arrow}{stage('video')}{arrow}{stage('delivery')}</div>
           </div>
         </div>
         {selected ? <div className="redraw-flow-selection" aria-label="所选步骤操作">
           <strong title={selectedNode?.title}>{selectedNode?.title || labels[selected]}</strong>
           <span title={selectedNode?.metadata?.model}>模型：{selectedNode?.metadata?.model || (selected === 'delivery' ? '剪辑台设置' : '未选择')}</span>
-          <span className="redraw-flow-selection-status">{selectedState?.status === 'skipped' ? selected === 'rewrite' ? '已关闭，使用还原稿' : '未启用，接入画布连线后执行' : '只执行本步'}</span>
+          <span className="redraw-flow-selection-status">{selectedState?.status === 'skipped' ? selectedState.detail : '只执行本步'}</span>
           <button type="button" className="redraw-flow-locate" onClick={() => selected === 'delivery' ? props.openEditor() : selectedNode && props.focus(selectedNode.id)} disabled={!selectedNode && selected !== 'delivery'}><LocateFixed size={13}/>{selected === 'delivery' ? '打开剪辑台' : '定位节点'}</button>
           {selected === 'video' && selectedNode && <button type="button" aria-label="分镜视频设置" disabled={props.settingsBusy ?? props.busy} onClick={() => void configure('video')}><Settings2 size={13}/>设置</button>}
           <button type="button" className="redraw-flow-start" aria-label={`执行${labels[selected]}`} disabled={running || props.busy || ['missing','skipped'].includes(selectedState?.status)} onClick={executeSelected}><Play size={13}/>{failedImages.length ? '重试失败项' : '执行本步'}</button>
           {(selectedState?.error || selectedState?.detail && selectedState.status === 'failed') && <p role="alert" className="redraw-flow-error">{selectedState.error || selectedState.detail}</p>}
-        </div> : <p className="redraw-flow-step-hint">点击步骤可单独执行；资产与分镜完成后汇合匹配。</p>}
+        </div> : <p className="redraw-flow-step-hint">点击步骤可单独执行；分段剧本完成后提取人物、场景、道具。</p>}
       </> : <p className="redraw-flow-empty">{props.emptyHint || '加载模式，复用现有流程并补齐缺失节点。'}</p>}
     </section>;
   return <>

@@ -95,5 +95,23 @@ test('each canvas owns its route; public options and edits preserve accepted tas
     await assert.rejects(runtimes.a.configure(await runtimes.a.read(), 'video', value), /二采精修/);
     assert.deepEqual(docs.a, unchanged);
   }
+  // The H3 cloud's official prompt polish and a chosen output resolution; empty goes back to automatic.
+  await runtimes.c.configure(await runtimes.c.read(), 'video', { model: 'connection-a::any-model', polish: true, resolution: '720p' });
+  assert.deepEqual(docs.c.nodes[1].metadata.providerOptions, { 'hi-run-h3': { optimizePrompt: true } });
+  assert.equal(docs.c.nodes[0].metadata.pluginData.redrawMode.videoResolution, '720p');
+  await runtimes.c.configure(await runtimes.c.read(), 'video', { model: 'connection-a::any-model', resolution: '' });
+  assert.equal(docs.c.nodes[0].metadata.pluginData.redrawMode.videoResolution, '');
+  assert.equal(docs.c.nodes[1].metadata.providerOptions['hi-run-h3'].optimizePrompt, true, 'an omitted switch keeps its value');
+  // A canvas that never chose a polish setting starts with it on for the H3 cloud; a later choice stays.
+  await runtimes.b.configure(await runtimes.b.read(), 'video', { model: 'connection-a::any-model' });
+  assert.equal(docs.b.nodes[1].metadata.providerOptions['hi-run-h3'].optimizePrompt, true);
+  await runtimes.b.configure(await runtimes.b.read(), 'video', { model: 'connection-a::any-model', polish: false });
+  await runtimes.b.configure(await runtimes.b.read(), 'video', { model: 'connection-a::any-model' });
+  assert.equal(docs.b.nodes[1].metadata.providerOptions['hi-run-h3'].optimizePrompt, false, 'an explicit off is kept');
+  const settled = structuredClone(docs.c);
+  for (const [value, message] of [[{ model: 'connection-b::arbitrary-local-name', polish: true }, /润色仅支持 H3 云端/], [{ model: 'connection-a::any-model', resolution: '480p' }, /不支持 480p/]]) {
+    await assert.rejects(runtimes.c.configure(await runtimes.c.read(), 'video', value), message);
+    assert.deepEqual(docs.c, settled);
+  }
   await Promise.all(Object.values(runtimes).map(runtime => runtime.close()));
 });

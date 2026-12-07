@@ -14,8 +14,7 @@ for (const model of ['local-h3-ref2va::h3Ref2va', 'configured-api::video']) {
     const before = port.events.length;
     let nativeSubmissions = 0;
     Object.assign(canvas.runtime, {
-      prepareVideoDrafts: async () => ({ nodeIds: ['1'], executionId: controller.metadata.redrawWorkflow.executionId }),
-      addVoiceReferences: async () => {},
+      prepareSegments: async () => ({ nodeIds: ['1'], executionId: controller.metadata.redrawWorkflow.executionId }),
       submitGeneration: async () => { nativeSubmissions++; assert.fail('accepted client job must not be resubmitted locally'); },
     });
     await assert.rejects(executeVideos(canvas.runtime, () => false, { retryItem: (_, operation) => operation() }), { flowCode: 'client-not-running' });

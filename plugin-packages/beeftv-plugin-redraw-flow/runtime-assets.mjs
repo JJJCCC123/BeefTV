@@ -4,21 +4,8 @@ import * as defaultAssetRules from './asset-prompts.mjs';
 import { referenceNodes, referencesForRole } from './references.mjs';
 import { syncAssetOutputLinks } from './asset-output-links.mjs';
 import { retryOperation } from './retry.mjs';
+import { generateImage } from './runtime-generation.mjs';
 import { assetOutputPosition, repairAssetOutputLayout } from './asset-layout.mjs';
-
-// The Skill owns catalogue readiness and edge rules. Serialize its revisioned
-// commit with the parallel workflow branches; never hand an old result to a new source.
-export function refreshAssetHandoff(runtime, refreshMatchingAssets, executionId) {
-  return runtime.exclusive(async () => {
-    runtime.checkStopped();
-    const doc = await runtime.read(), binding = workflowBinding(doc);
-    if (!binding || binding.controller.metadata.redrawWorkflow.executionId !== executionId) {
-      throw new Error('原片已变化，停止旧资产交接，保留原任务');
-    }
-    return refreshMatchingAssets(runtime.client, runtime.task,
-      { stages: { recognition: { nodeId: binding.controller.id } } }, doc);
-  });
-}
 
 export async function assetExecutor(runtime, stage, doc, binding, intent = {}) {
   const branch = assetBranches.find(b => b.stages.includes(stage));
@@ -33,19 +20,13 @@ export async function assetExecutor(runtime, stage, doc, binding, intent = {}) {
     return prepareAssetNodes(runtime, branch, current, latest, assetRules);
   });
   if (stage === branch.stages[1]) return { count: handoff.count, nodeIds: handoff.nodeIds };
-  // Submission spacing and concurrency belong to the existing backend queue,
-  // shared across categories. Waiting for one model never blocks another branch.
+  // New images join the run's steady stream (shared by every category and the keyframes); the backend queue keeps
+  // the channel cap. Waiting for one model never blocks another branch.
   const retryItem = intent.retryItem || ((_, operation) => retryOperation(operation, { delay: ms => runtime.delay(ms) }));
   const results = await Promise.allSettled(handoff.nodeIds.map(id => {
-    let confirmedTaskId = intent.request?.stage === stage
+    const confirmedTaskId = intent.request?.stage === stage
       ? intent.request.value?.retryTasks?.find(item => item.nodeId === id)?.taskId : undefined;
-    return retryItem(id, async () => {
-      runtime.checkStopped?.();
-      await syncImageTemplate(runtime, id, branch.stages[2]);
-      const receipt = await runtime.submitGeneration(id, 'image', { confirmedTaskId });
-      confirmedTaskId = undefined;
-      return runtime.collectGeneration(receipt);
-    });
+    return generateImage(runtime, retryItem, id, confirmedTaskId, () => syncImageTemplate(runtime, id, branch.stages[2]));
   }));
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
@@ -67,11 +48,17 @@ async function prepareAssetNodes(runtime, branch, doc, binding, assetRules) {
     const authored = previous?.executionId === executionId ? parseAuthoredPlan(plan.metadata.content, assets) : null;
     const prompts = authored || composeAssets(branch.kind, assets, rules);
     const ids = [];
-    const previousIds = new Set(previous?.nodeIds || []);
-    const previousNodes = next.nodes.filter(n => previousIds.has(n.id));
-    if (previousNodes.some(n => n.metadata?.taskId || n.metadata?.storageKey || n.metadata?.status === 'loading')) throw new Error('资产规则已变化，已有生成结果保留，请先处理旧结果后重建方案');
-    next.nodes = next.nodes.filter(n => !previousIds.has(n.id));
-    next.connections = next.connections.filter(e => !previousIds.has(e.fromNodeId) && !previousIds.has(e.toNodeId));
+    const previousNodes = next.nodes.filter(n => (previous?.nodeIds || []).includes(n.id));
+    const generated = n => n.metadata?.taskId || n.metadata?.storageKey || n.metadata?.status === 'loading';
+    // An earlier round's images are that round's results: they stay on the canvas, moved below this round's
+    // column. Within one round, changed rules never discard what was already generated.
+    const earlierRound = previous && previous.executionId !== executionId;
+    if (!earlierRound && previousNodes.some(generated)) throw new Error('资产规则已变化，已有生成结果保留，请先处理旧结果后重建方案');
+    const kept = earlierRound ? previousNodes.filter(generated) : [];
+    if (kept.length) moveBelowColumn(next, binding, imageStage, kept, prompts.length);
+    const removed = new Set(previousNodes.filter(n => !kept.includes(n)).map(n => n.id));
+    next.nodes = next.nodes.filter(n => !removed.has(n.id));
+    next.connections = next.connections.filter(e => !removed.has(e.fromNodeId) && !removed.has(e.toNodeId));
     for (const [index, item] of prompts.entries()) {
       const id = 'redraw-image-' + hash([doc.id, executionId, imageStage, index]).slice(0, 24);
       const asset = assets[index];
@@ -82,6 +69,7 @@ async function prepareAssetNodes(runtime, branch, doc, binding, assetRules) {
         redrawAssetItem: { controllerNodeId: binding.controller.id, executionId, stage: imageStage, index, name: item.name,
           aliases: asset.aliases ?? [],
           ...(asset.subjectType ? {subjectType: asset.subjectType} : {}),
+          ...(asset.segments?.length ? { segments: asset.segments } : {}),
           prompt: item.prompt },
         redrawOutput: { controllerNodeId: binding.controller.id, executionId, stage: imageStage },
         referenceNodeIds: referenceIds,
@@ -101,6 +89,18 @@ async function prepareAssetNodes(runtime, branch, doc, binding, assetRules) {
   const arranged = repairAssetOutputLayout(next, workflowBinding(next));
   if (planned || changed || arranged) await runtime.commitUnlocked(doc, next);
   return workflowBinding(next).stages[planStage].metadata.redrawAssetHandoff;
+}
+
+// Stacks earlier-round images under everything already in this stage's column and under the new round's slots.
+function moveBelowColumn(doc, binding, stage, nodes, count) {
+  const first = assetOutputPosition(binding, stage, 0), step = assetOutputPosition(binding, stage, 1).y - first.y;
+  const moving = new Set(nodes.map(n => n.id));
+  const column = doc.nodes.filter(n => !moving.has(n.id) && n.position?.x === first.x);
+  let y = Math.max(first.y + count * step, ...column.map(n => n.position.y + step)) + 200;
+  for (const node of [...nodes].sort((a, b) => (a.metadata?.redrawAssetItem?.index ?? 0) - (b.metadata?.redrawAssetItem?.index ?? 0))) {
+    node.position = { x: first.x, y };
+    y += step;
+  }
 }
 
 export function syncImageTemplate(runtime, id, stage) {

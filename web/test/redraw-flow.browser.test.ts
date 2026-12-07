@@ -34,10 +34,10 @@ test('流程按钮有足够点击面积，窄窗和运行计数不相互覆盖',
             await page.locator('.redraw-flow-panel').waitFor();
             const errors = await page.locator('.redraw-flow-lines').evaluate(checkFlowLayout);
             expect(errors).toEqual([]);
-            const step = page.getByRole('button', { name: '内容还原', exact: true });
+            const step = page.getByRole('button', { name: '分段剧本', exact: true });
             await step.click({ position: { x: 3, y: 3 } });
             expect(await step.getAttribute('aria-pressed')).toBe('true');
-            const last = page.getByRole('button', { name: '剪辑台', exact: true });
+            const last = page.getByRole('button', { name: '剪辑', exact: true });
             await last.click({ position: { x: 3, y: 3 } });
             expect(await last.getAttribute('aria-pressed')).toBe('true');
             await step.click();
@@ -46,7 +46,7 @@ test('流程按钮有足够点击面积，窄窗和运行计数不相互覆盖',
     }
 }, 60_000);
 
-for (const theme of ['light', 'dark']) test(`故事改写开关切换真实输入并保留正文与任务：${theme}`, async () => {
+for (const theme of ['light', 'dark']) test(`故事改写的关闭、轻度、激进切换真实输入并保留正文与任务：${theme}`, async () => {
     const page = await browser.newPage({ viewport: { width: 760, height: 820 } });
     try {
         await page.goto(server.url.href + '?theme=' + theme);
@@ -55,30 +55,56 @@ for (const theme of ['light', 'dark']) test(`故事改写开关切换真实输�
                 content: '已有改写正文', taskId: 'original-rewrite' } } : node) })));
         const dock = page.getByRole('button', { name: '爆款转绘', exact: true });
         await dock.click();
-        const toggle = page.getByRole('button', { name: '启用故事改写', exact: true });
-        expect(await toggle.getAttribute('aria-pressed')).toBe('true');
-        await toggle.click();
+        const group = page.getByRole('group', { name: '故事改写方式' });
+        const choice = (name: string) => group.getByRole('button', { name, exact: true });
+        expect(await choice('激进').getAttribute('aria-pressed')).toBe('true');
+        await choice('关闭').click();
         await page.getByRole('alert').filter({ hasText: '配置未保存' }).waitFor();
-        expect(await toggle.getAttribute('aria-pressed')).toBe('true');
+        expect(await choice('激进').getAttribute('aria-pressed')).toBe('true');
         await page.getByRole('button', { name: '允许保存', exact: true }).click();
-        await dock.hover(); await toggle.click();
+        await dock.hover(); await choice('关闭').click();
         await page.waitForFunction(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.rewriteEnabled === false);
-        expect(await toggle.getAttribute('aria-pressed')).toBe('false');
+        expect(await choice('关闭').getAttribute('aria-pressed')).toBe('true');
         await page.getByRole('button', { name: '故事改写', exact: true }).click();
         expect(await page.getByRole('button', { name: '执行故事改写', exact: true }).isDisabled()).toBe(true);
         const state = await page.evaluate(() => {
             const doc = (window as any).__redraw.canvas;
             return { rewrite: doc.nodes.find((n: any) => n.id === 'rewrite').metadata,
-                inputs: ['script','characters','scenes','props'].map(id => doc.connections.filter((e: any) => e.toNodeId === id).map((e: any) => e.fromNodeId)) };
+                script: doc.connections.filter((e: any) => e.toNodeId === 'script').map((e: any) => e.fromNodeId) };
         });
         expect(state.rewrite.content).toBe('已有改写正文'); expect(state.rewrite.taskId).toBe('original-rewrite');
-        expect(state.inputs).toEqual([['restoration'],['restoration'],['restoration'],['restoration']]);
-        await toggle.click();
-        await page.waitForFunction(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.rewriteEnabled === true);
-        expect(await toggle.getAttribute('aria-pressed')).toBe('true');
+        expect(state.script).toEqual(['recognition']);
+        await choice('轻度').click();
+        await page.waitForFunction(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.rewriteMode === 'light');
+        expect(await choice('轻度').getAttribute('aria-pressed')).toBe('true');
+        expect(await page.evaluate(() => (window as any).__redraw.canvas.connections.filter((e: any) => e.toNodeId === 'script').map((e: any) => e.fromNodeId))).toEqual(['rewrite']);
         if (artifacts) await page.screenshot({ path: `${artifacts}/story-rewrite-${theme}.png` });
         await page.getByRole('button', { name: '模拟云端队列', exact: true }).click();
-        await dock.hover(); expect(await toggle.isDisabled()).toBe(true);
+        await dock.hover(); expect(await choice('激进').isDisabled()).toBe(true);
+    } finally { await page.close(); }
+}, 20_000);
+
+for (const theme of ['light', 'dark']) test(`分段时长按计费档位保存，自定义填写后保存：${theme}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 760, height: 820 } });
+    try {
+        await page.goto(server.url.href + '?theme=' + theme);
+        await page.getByRole('button', { name: '允许保存', exact: true }).click();
+        await page.getByRole('button', { name: '爆款转绘', exact: true }).click();
+        const group = page.getByRole('group', { name: '分段时长' });
+        expect(await group.getByRole('button', { name: '按秒 10—15秒', exact: true }).getAttribute('aria-pressed')).toBe('true');
+        await group.getByRole('button', { name: '按次 15—30秒', exact: true }).click();
+        const length = () => page.evaluate(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.segmentLength);
+        await page.waitForFunction(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.segmentLength?.preset === 'perCall');
+        await group.getByRole('button', { name: '自定义', exact: true }).click();
+        await page.getByRole('spinbutton', { name: '每段最短秒数' }).fill('8');
+        await page.getByRole('spinbutton', { name: '每段最长秒数' }).fill('12');
+        await page.getByRole('button', { name: '保存', exact: true }).click();
+        await page.waitForFunction(() => (window as any).__redraw.canvas.nodes.find((n: any) => n.id === 'recognition').metadata.pluginData?.redrawMode?.segmentLength?.preset === 'custom');
+        expect(await length()).toEqual({ preset: 'custom', min: '8', max: '12' });
+        expect(await group.getByRole('button', { name: '自定义 8—12秒', exact: true }).getAttribute('aria-pressed')).toBe('true');
+        const errors = await page.locator('.redraw-flow-lines').evaluate(checkFlowLayout);
+        expect(errors).toEqual([]);
+        if (artifacts) await page.screenshot({ path: `${artifacts}/segment-length-${theme}.png` });
     } finally { await page.close(); }
 }, 20_000);
 
@@ -222,13 +248,13 @@ test("流程默认折叠，两条线路投影实时节点，单步和整套执�
         await page.getByRole("button", { name: "爆款转绘" }).click();
         expect(await page.locator(".redraw-flow-line").count()).toBe(2);
         await page.getByRole("button", { name: "修改节点" }).click();
-        const step = page.getByRole("button", { name: "剧本整理", exact: true });
+        const step = page.getByRole("button", { name: "分段剧本", exact: true });
         expect(await step.getAttribute("title")).toContain("Google-new");
         expect(await step.getAttribute("title")).toContain("用户修改后的完整规则");
         await step.click();
         await page.getByRole("button", { name: "定位节点", exact: true }).click();
         expect(await page.evaluate(() => (window as any).__redraw.focus)).toBe("script");
-        await page.getByRole("button", { name: "执行剧本整理" }).click();
+        await page.getByRole("button", { name: "执行分段剧本" }).click();
         expect(await page.evaluate(() => (window as any).__redraw.executions)).toEqual(["script"]);
         expect(await page.locator('.redraw-flow-step[data-state="running"] .redraw-flow-spinner').count()).toBe(1);
         await page.getByRole("button", { name: "停止执行" }).click();
@@ -327,9 +353,6 @@ test("参考直接复用添加素材，图片音频上传后各自自动连线�
         expect(await page.evaluate(()=>(window as any).__redraw.uploads.length)).toBe(3);
         expect(await page.locator('.redraw-flow-reference').count()).toBe(0);
         if (artifacts) await page.screenshot({path:artifacts+'/reference-import.png',fullPage:true});
-        await page.getByRole('button',{name:'动作可视化',exact:true}).click();
-        await page.waitForFunction(()=>(window as any).__redraw.canvas.nodes.some((n:any)=>n.id.startsWith('redraw-action-')));
-        expect(await page.getByRole('button',{name:'执行动作可视化',exact:true}).isEnabled()).toBe(true);
         expect(await page.evaluate(()=>(window as any).__redraw.executions.length)).toBe(0);
     } finally { await page.close(); }
 }, 60_000);
@@ -340,7 +363,7 @@ test("旧流程失败不污染目录表单，系统选择取消保留路径，�
         await page.getByRole('button', { name: '模拟旧失败' }).click();
         await page.getByRole('button', { name: '爆款转绘', exact: true }).click();
         const panel = page.getByRole('region', { name: '当前画布流程' });
-        expect(await panel.getByRole('alert').textContent()).toContain('剧本整理：上游无内容');
+        expect(await panel.getByRole('alert').textContent()).toContain('分段剧本：上游无内容');
         expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await page.getByRole('button', { name: /导入目录.*未配置/ }).click();
         const dialog = page.getByRole('dialog'), input = page.getByRole('textbox', { name: '本地视频目录' });

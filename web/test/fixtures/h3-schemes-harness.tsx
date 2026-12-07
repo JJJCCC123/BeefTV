@@ -21,7 +21,7 @@ document.body.classList.add("app-user-overlays");
 contributeSlot("redraw-settings", "canvas.promptActions", appH3Entry);
 const cap = { ratios: ["16:9", "9:16"], defaultRatio: "16:9", resolutions: ["720p"], defaultResolution: "720p" };
 const models = [
-    { key: "api::h3", mode: "api", label: "云端H3", channel: "API连接", capability: cap },
+    { key: "api::h3", mode: "api", ...(params.has("polish") ? { protocol: "hi-run-h3" } : {}), label: "云端H3", channel: "API连接", capability: cap },
     { key: "comfy::h3", mode: "local", protocol: "local-h3-ref2va", label: "本地H3", channel: "ComfyUI连接", capability: cap },
     { key: "tela::h3Tela", mode: "local", protocol: "local-h3-tela", label: "Tela H3", channel: "Tela连接", capability: cap },
 ];
@@ -80,7 +80,8 @@ function Harness() {
                     if (fixture.failSave) throw new Error("配置保存失败，请重试");
                     fixture.saves.push({ canvasId: target, value });
                     setCanvases(old => ({ ...old, [target]: { ...old[target], metadata: { ...old[target].metadata, model: value.model || "app-h3::" + value.workflow,
-                        ...(typeof value.secondPass === 'boolean' ? { providerOptions: { 'local-h3-ref2va': { secondPass: value.secondPass } } } : {}) } } }));
+                        ...(typeof value.secondPass === 'boolean' ? { providerOptions: { 'local-h3-ref2va': { secondPass: value.secondPass } } } : {}),
+                        ...(typeof value.polish === 'boolean' ? { providerOptions: { 'hi-run-h3': { optimizePrompt: value.polish } } } : {}) } } }));
                     return true;
                 }}/>}
         </main>

@@ -68,3 +68,19 @@ test('existing plans repair category links using identity, preserving task resul
   assert.equal(doc.connections.filter(edge => edge.fromNodeId === 'propPlan').length, 1);
   assert.equal(syncAssetOutputLinks(doc).changed, false);
 });
+
+test('a new round unlinks the earlier round\'s images from the plans and keeps the images and other links', () => {
+  const doc = fixture(), plan = doc.nodes.find(node => node.id === 'propPlan');
+  plan.metadata.redrawAssetHandoff = { executionId: 'round', nodeIds: ['prop'] };
+  for (const [id, executionId] of [['prop', 'round'], ['earlier', 'old-round']]) {
+    doc.nodes.push({ id, type: 'image', metadata: { taskId: 'task-' + id, storageKey: 'resource:' + id,
+      redrawAssetItem: { controllerNodeId: 'controller', executionId, stage: 'propImages' } } });
+  }
+  doc.connections.push({ id: 'redraw-asset-output-earlier', fromNodeId: 'propPlan', toNodeId: 'earlier' },
+    { id: 'hand-drawn', fromNodeId: 'propPlan', toNodeId: 'earlier' });
+  const nodes = structuredClone(doc.nodes);
+  assert.deepEqual(syncAssetOutputLinks(doc), { changed: true, linked: 1 });
+  assert.deepEqual(doc.nodes, nodes);
+  assert.deepEqual(doc.connections.map(edge => edge.id).sort(), ['hand-drawn', 'redraw-asset-output-prop']);
+  assert.equal(syncAssetOutputLinks(doc).changed, false);
+});

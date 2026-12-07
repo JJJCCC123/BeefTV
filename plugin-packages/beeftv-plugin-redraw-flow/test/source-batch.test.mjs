@@ -12,8 +12,8 @@ function fixture(limit = 5, count = 8) {
   const doc = { id: 'canvas', sourceDirectory: 'sources', nodes: stages.map(stage => ({ id: stage, type: 'text', metadata: {
     ...(stage === 'recognition' ? { redrawWorkflow: { steps: stages.filter(stage => stage !== 'recognition').map(stage => ({ stage, nodeId: stage })) },
       pluginData: { redrawMode: { videoLimit: limit } } } : {}),
-  } })), connections: [['recognition', 'restoration'], ['restoration', 'script'], ['script', 'storyboard'], ['storyboard', 'matching'], ['matching', 'video'],
-    ...assetBranches.flatMap(branch => [['script', branch.stages[0]], [branch.stages[0], branch.stages[1]], [branch.stages[1], branch.stages[2]], [branch.stages[2], 'matching']])]
+  } })), connections: [['recognition', 'rewrite'], ['rewrite', 'script'],
+    ...assetBranches.flatMap(branch => [['script', branch.stages[0]], [branch.stages[0], branch.stages[1]], [branch.stages[1], branch.stages[2]]])]
     .map(([fromNodeId, toNodeId]) => ({ fromNodeId, toNodeId })) };
   const files = Array.from({ length: count }, (_, i) => ({ identity: String(i + 1), name: `${i + 1}.mp4`, path: `sources/${i + 1}.mp4` }));
   const events = [], outputs = new Set();
@@ -31,7 +31,7 @@ function fixture(limit = 5, count = 8) {
     run: stage => executeWorkflow({ canvasId: doc.id, action: 'run', operationId: `run-${++operation}`, ...(stage ? { stage } : {}) }, runtime, () => stopped) };
 }
 
-test('a five-video batch waits for each export and move before importing the next distinct source', async () => {
+test('a five-video batch waits for each export and move before importing the next distinct source', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async () => {
   const f = fixture();
   let entered, release;
   const waiting = new Promise(resolve => { entered = resolve; });
@@ -56,7 +56,7 @@ test('a five-video batch waits for each export and move before importing the nex
   assert.deepEqual(f.events.filter(e => e.startsWith('import:')), ['import:6', 'import:7', 'import:8']);
 });
 
-test('restart and an intervening single step retain the original five-video batch and completed receipts', async () => {
+test('restart and an intervening single step retain the original five-video batch and completed receipts', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async () => {
   const f = fixture();
   const finish = f.runtime.finishSource;
   f.runtime.finishSource = async file => { const result = await finish(file); if (file.identity === '2') f.stop(true); return result; };
@@ -74,7 +74,7 @@ test('restart and an intervening single step retain the original five-video batc
   assert(!f.events.some(e => /:[12]$/.test(e)));
 });
 
-test('archival failure resumes only the move; changed pending originals do not start replacement generation', async () => {
+test('archival failure resumes only the move; changed pending originals do not start replacement generation', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async () => {
   const f = fixture(2);
   const finish = f.runtime.finishSource;
   f.runtime.finishSource = async () => { throw new Error('移动失败'); };
@@ -91,12 +91,21 @@ test('archival failure resumes only the move; changed pending originals do not s
   assert.equal(g.events.length, before);
 });
 
-test('empty limit processes all available files, while a short folder never repeats files to fill the limit', async () => {
+test('empty limit processes all available files, while a short folder never repeats files to fill the limit', { skip: '目录批处理需要剪辑导出步骤；多参考分镜视频接入后恢复' }, async () => {
   for (const limit of [null, 5]) {
     const f = fixture(limit, 2);
     assert.deepEqual((await f.run()).completed, ['1', '2']);
     assert.deepEqual(f.events.filter(e => e.startsWith('import:')), ['import:1', 'import:2']);
   }
+});
+
+test('without an export step one-click handles only the current source and never archives it', async () => {
+  const f = fixture();
+  const result = await f.run();
+  assert.deepEqual(result.completed, []);
+  assert.equal(result.batch, undefined);
+  assert(!f.events.some(e => e.startsWith('import:') || e.startsWith('move:')));
+  assert(f.events.includes('script:undefined'));
 });
 
 test('custom archive folder is created, verified and excluded from the source; conflicts retain originals', async () => {

@@ -5,7 +5,7 @@ export const referenceKinds = { characters: { type: 'image', label: '人物参�
 export const roleNames = role => String(role || '').split(/[,，、]/).map(s => s.trim()).filter(Boolean);
 
 export function referenceNodes(doc, kind, binding = workflowBinding(doc)) {
-  const target = binding?.stages[kind === 'characters' ? (binding.controller.metadata.redrawWorkflow.profile === 'laoli' ? 'assets' : 'characterPlan') : 'video'];
+  const target = binding?.stages[kind === 'characters' ? 'characterPlan' : 'video'];
   return inputsOf(doc, target).filter(node => node.type === referenceKinds[kind]?.type).map(node => {
     const ref = (binding.settings[kind] || []).find(ref => ref.nodeId === node.id);
     return { nodeId: node.id, role: ref?.role || node.title?.replace(/\.(?:png|jpe?g|webp|gif|bmp|wav|mp3|m4a|ogg|flac|aac)$/i, '') || '', node };
@@ -18,7 +18,7 @@ export function attachReferences(doc, kind, ids) {
   if (!Array.isArray(ids) || !ids.length || ids.some(id => doc.nodes.find(n => n.id === id)?.type !== spec.type)) {
     throw flowFault('reference-missing', '请选择本画布中的' + spec.label + '素材。');
   }
-  const target = binding.stages[kind === 'characters' ? (binding.controller.metadata.redrawWorkflow.profile === 'laoli' ? 'assets' : 'characterPlan') : 'video'];
+  const target = binding.stages[kind === 'characters' ? 'characterPlan' : 'video'];
   if (!target) throw flowFault('reference-target', '请先加载对应的流程节点。');
   const next = structuredClone(doc);
   for (const id of new Set(ids)) {
@@ -61,22 +61,4 @@ export function validateReferenceConfiguration(doc, kind) {
     if (!roleNames(ref.role).length) throw flowFault('reference-role', `请先填写${referenceKinds[kind].label}对应的角色名，多个别名用逗号分隔。`);
     assertReferenceReady(ref, kind);
   }
-}
-
-export async function syncVoiceReferences(runtime, id) {
-  const doc = await runtime.read(), binding = workflowBinding(doc), node = doc.nodes.find(n => n.id === id);
-  if (!node || node.metadata?.taskId || node.metadata?.appH3Receipt || node.metadata?.storageKey) return;
-  const text = node.metadata?.composerContent || '';
-  const selected = node.metadata?.laoliVoiceRoles;
-  const refs = referenceNodes(doc, 'voices', binding).filter(ref => roleNames(ref.role).some(name => Array.isArray(selected) ? selected.includes(name) : text.includes(name)));
-  for (const ref of refs) assertReferenceReady(ref, 'voices');
-  // Replace this workflow's previous voice links; retain manually attached references.
-  const managed = doc.connections.filter(e => e.toNodeId === id && e.id?.startsWith('redraw-voice-'));
-  const old = new Set(managed.map(e => e.fromNodeId));
-  const next = { ...doc, nodes: doc.nodes.map(n => n.id !== id ? n : { ...n, metadata: { ...n.metadata,
-    referenceNodeIds: [...new Set([...(n.metadata.referenceNodeIds || []).filter(ref => !old.has(ref)), ...refs.map(r => r.nodeId)])] } }),
-    connections: [...doc.connections.filter(e => !managed.includes(e)), ...refs.map(ref => ({ id: 'redraw-voice-' + id + '-' + ref.nodeId, fromNodeId: ref.nodeId, toNodeId: id }))] };
-  const previous = node.metadata.referenceNodeIds || [], expected = next.nodes.find(n => n.id === id).metadata.referenceNodeIds;
-  if (previous.length !== expected.length || previous.some((ref, i) => ref !== expected[i]) || managed.length !== refs.length
-    || managed.some(edge => !refs.some(ref => ref.nodeId === edge.fromNodeId))) await runtime.commit(doc, next);
 }

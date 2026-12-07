@@ -5,17 +5,14 @@ import { pathToFileURL } from 'node:url';
 export const recognitionDefaults = Object.freeze({ targetSeconds: 60, contextSeconds: 2, concurrency: 5,
   recognitionMethod: 'sampled_asr', framesPerRequest: 8, audioSeconds: 30, audioContextSeconds: 4 });
 
-export const recognitionDescription = `逐秒画面与独立原声识别
+export const recognitionDescription = `整片直读：原声文案与故事事实
 
-按原片真实时间逐秒取帧，每个短镜至少一帧；当前所选模型负责画面，已配置的专用语音模型负责完整台词，五路并发。保留人物、场景、道具、画面文字及相邻帧的动作和反应变化，也记录背景物件的实际变化。听写按真实音频片段记录，没有逐句时间或声音归属时如实说明；理解与错词校正交给下一步内容还原。
-
-单帧无法确认的运镜、转场和中间动作，以及听不清或身份未确认的内容保留待复核。全部图片和原声完成后，逐镜底稿回填本节点，带原声视频和对应文本写入右侧结果文件夹。
+把完整带声原片一次交给所选音画模型，按发声顺序记录谁说了什么，区分现场对白、电话、画外、内心OS和旁白，再按先后记录推动故事的事件。画面、机位和服装不逐帧描述，后续步骤重新设计。
 
 当前状态：待识别。`;
 
-export function recognitionPrompt(rules, sourceNodeId) {
-  return `完整执行已安装「拉片」技能的原声音画识别规则，画面使用当前所选模型，台词使用已配置的专用语音识别。原片：@[node:${sourceNodeId}]\n本次要求：得到具体画面、动作及完整台词，默认全片覆盖；未返回的声音分析与逐句对齐如实说明。\n\n${rules.trim()}`;
-}
+// The redraw recognition node sends exactly this prompt with the whole video.
+export const recognitionModelKey = 'toonflow-text-originalMimo::mimo-v2.6-pro';
 
 // Runtime paths, provider settings and model choices stay in the local skill config.
 export async function syncRedrawRecognitionRules(analysisDirectory, templateDirectory) {
@@ -24,6 +21,7 @@ export async function syncRedrawRecognitionRules(analysisDirectory, templateDire
     throw new Error('同步目标必须是拉片和初始画布技能源目录');
   }
   const rules = await readFile(new URL('../plugin-packages/beeftv-plugin-redraw-flow/assets/recognition-rules.md', import.meta.url), 'utf8');
+  const prompt = (await readFile(new URL('../plugin-packages/beeftv-plugin-redraw-flow/assets/recognition-prompt.txt', import.meta.url), 'utf8')).trim();
   const configFile = join(analysis, 'references/runtime.json');
   const config = JSON.parse(await readFile(configFile, 'utf8'));
   const blueprintFile = join(template, 'assets/blueprint.json');
@@ -34,10 +32,10 @@ export async function syncRedrawRecognitionRules(analysisDirectory, templateDire
   const sources = blueprint.nodes.filter(item => item.type === 'video'
     && blueprint.connections.some(edge => edge.fromNodeId === item.id && edge.toNodeId === node?.id));
   if (!node?.metadata || sources.length !== 1) throw new Error('模板缺少唯一的原片与识别节点');
-  const prompt = recognitionPrompt(rules, sources[0].id);
-  node.title = '原片识别 · 画面／动作／台词';
+  node.title = '原片识别 · 原声文案／故事事实';
   node.metadata.prompt = prompt;
   node.metadata.composerContent = prompt;
+  node.metadata.model = recognitionModelKey;
   node.metadata.content = recognitionDescription;
   for (const folder of blueprint.nodes.filter(item => item.type === 'frame'
     && blueprint.connections.some(edge => edge.fromNodeId === node.id && edge.toNodeId === item.id))) {

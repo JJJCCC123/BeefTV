@@ -1,5 +1,3 @@
-import { videoReviewProblem } from './video-review.mjs';
-import { profileOf, activeStages } from '../beeftv-plugin-laoli-flow/profile.mjs';
 import { storyInputStage } from './story-routing.mjs';
 
 // This is a projection of the canvas. It never stores models, prompts or edges.
@@ -9,12 +7,19 @@ export const assetBranches = [
   { kind: 'prop', label: '道具', stages: ['props', 'propPlan', 'propImages'] },
 ];
 export const labels = {
-  recognition: '原片识别', restoration: '内容还原', rewrite: '故事改写', script: '剧本整理', action: '动作可视化',
+  recognition: '原片识别', rewrite: '故事改写', script: '分段剧本',
   characters: '人物提取', characterPlan: '人物方案', characterImages: '人物出图',
   scenes: '场景提取', scenePlan: '场景方案', sceneImages: '场景出图',
   props: '道具提取', propPlan: '道具方案', propImages: '道具出图',
-  storyboard: 'V8分镜', matching: '逐镜资产匹配', video: '分镜视频', delivery: '剪辑台',
+  keyframePrompts: '关键帧提示词', keyframes: '关键帧', director: '导演', video: '分镜视频', delivery: '剪辑',
 };
+// The director writes the video prompts after seeing the finished keyframes; it reads no keyframe node, so the
+// order is fixed here rather than by an edge.
+export const fixedDependencies = { director: ['keyframes'], delivery: ['video'] };
+// One keyframe and one multi-reference video per script segment, created by the program.
+export const segmentStages = ['keyframes', 'video'];
+// Editing is handed to Codex; until that lands it stays out of runs.
+const pendingStages = { delivery: '待接入：交给 Codex 剪辑' };
 
 export function workflowBinding(canvas) {
   const controllers = canvas.nodes.filter(n => n.metadata?.redrawWorkflow);
@@ -49,69 +54,42 @@ export function inputsOf(canvas, node) {
 const resultFields = new Set(['content', 'previewContent', 'storageKey', 'taskId', 'taskOutcome', 'taskStatus', 'status',
   'error', 'taskError', 'progress', 'generationPreflightError', 'generationEffectKeys', 'outputParameterWarning', 'redrawWorkflow', 'shotAnalysisInput', 'shotAnalysisState',
   'redrawAssetHandoff', 'redrawMatchingAssets', 'redrawOutput', 'redrawAssetItem', 'pluginData',
-  'assetId', 'resultOrigin', 'mimeType', 'width', 'height', 'durationMs', 'appH3Receipt', 'redrawSourceTaskId', 'redrawRunId', 'redrawTemplateApplied', 'redrawVideoReview', 'laoliStageReceipt']);
+  'assetId', 'resultOrigin', 'mimeType', 'width', 'height', 'durationMs', 'appH3Receipt', 'redrawSourceTaskId', 'redrawRunId', 'redrawTemplateApplied', 'redrawVideoReview',
+  // Program-written execution intent; its real inputs (source, settings) are part of the stage basis instead.
+  'generationInstruction', 'storyCheck', 'redrawSegmentHandoff', 'redrawSegment', 'videoSegmentPlan']);
 export function nodeConfiguration(node) {
   const config = Object.fromEntries(Object.entries(node?.metadata || {}).filter(([key]) => !resultFields.has(key) && !/^task[A-Z]|^generationSubmission|^generationError/.test(key)));
-  const pluginData = Object.fromEntries(Object.entries(node?.metadata?.pluginData || {}).filter(([key]) => !['redrawMode','redrawRun','redrawDelivery','laoliApprovals'].includes(key)));
+  const pluginData = Object.fromEntries(Object.entries(node?.metadata?.pluginData || {}).filter(([key]) => !['redrawMode','redrawRun','redrawDelivery'].includes(key)));
   if (Object.keys(pluginData).length) config.pluginData = pluginData;
   return config;
-}
-
-export function actionEnabled(canvas, binding = workflowBinding(canvas)) {
-  const action = binding?.stages.action;
-  return Boolean(action && inputsOf(canvas, binding.stages.storyboard).some(n => n.id === action.id));
 }
 
 export function executionOrder(canvas, { only, lane } = {}) {
   const binding = workflowBinding(canvas);
   if (!binding) throw new Error('请先加载模式');
   const { stages } = binding;
-  const profile = profileOf(canvas);
-  if (profile) {
-    if (lane) throw new Error('请选择老李模式的单步或一键开始');
-    const active = activeStages(canvas, profile);
-    const selected = only ? active.filter(item => item.key === only) : active;
-    if (!selected.length) throw new Error('该步骤不属于当前模式');
-    const missing = selected.filter(item => !stages[item.key]);
-    if (missing.length) throw new Error('流程缺少节点：' + missing.map(s => s.label).join('、'));
-    // Graph order remains authoritative. Explicit profile edges are checked in
-    // the adapter, so disconnecting a required input cannot silently skip it.
-    const owner = new Map(active.map(s => [stages[s.key]?.id, s.key]));
-    const result = [], visiting = new Set();
-    const visit = key => {
-      if (visiting.has(key)) throw new Error('当前流程连线形成循环');
-      if (result.includes(key)) return;
-      visiting.add(key);
-      if (!only) for (const input of inputsOf(canvas, stages[key])) {
-        const dependency = owner.get(input.id);
-        if (dependency) visit(dependency);
-      }
-      visiting.delete(key); result.push(key);
-    };
-    selected.forEach(item => visit(item.key));
-    return result;
-  }
   if (lane && lane !== 'assets') throw new Error('未知执行线路');
   if (lane && only) throw new Error('请分别选择执行本步或执行资产线');
   if (only) {
-    if (!labels[only] || (!stages[only] && only !== 'delivery')) throw new Error('该步骤尚未绑定真实节点');
+    if (!labels[only] || pendingStages[only] || !stages[only]) throw new Error(pendingStages[only] || '该步骤尚未绑定真实节点');
     if (only === 'rewrite' && storyInputStage(binding.controller, stages) !== 'rewrite') throw new Error('请先启用故事改写');
     return [only];
   }
   const assetStages = assetBranches.flatMap(branch => branch.stages);
-  const required = lane ? assetStages : ['recognition', 'restoration', 'script', 'storyboard', 'matching', 'video', ...assetStages];
-  if (!lane && binding.settings.rewriteEnabled === true) required.push('rewrite');
+  const required = lane ? assetStages : ['recognition', 'script', ...assetStages, 'keyframePrompts', 'director', ...segmentStages];
+  if (!lane && storyInputStage(binding.controller, stages) === 'rewrite') required.push('rewrite');
   const missing = required.filter(s => !stages[s]);
   if (missing.length) throw new Error('流程缺少节点：' + missing.map(s => labels[s]).join('、'));
-  const active = Object.keys(labels).filter(s => stages[s] && s !== 'delivery'
-    && (!lane || assetStages.includes(s)) && (s !== 'action' || actionEnabled(canvas, binding))
+  const active = Object.keys(labels).filter(s => stages[s] && !pendingStages[s]
+    && (!lane || assetStages.includes(s))
     && (s !== 'rewrite' || storyInputStage(binding.controller, stages) === 'rewrite'));
   const owner = new Map(active.map(s => [stages[s].id, s]));
   for (const node of canvas.nodes) {
     const output = node.metadata?.redrawOutput;
     if (output?.controllerNodeId === binding.controller.id && active.includes(output.stage)) owner.set(node.id, output.stage);
   }
-  const dependencies = new Map(active.map(s => [s, inputsOf(canvas, stages[s]).map(n => owner.get(n.id)).filter(Boolean)]));
+  const dependencies = new Map(active.map(s => [s, [...inputsOf(canvas, stages[s]).map(n => owner.get(n.id)).filter(Boolean),
+    ...(fixedDependencies[s] || []).filter(dependency => active.includes(dependency))]]));
   const result = [], visiting = new Set(), visited = new Set();
   const visit = stage => {
     if (visiting.has(stage)) throw new Error('当前流程连线形成循环：' + labels[stage]);
@@ -121,8 +99,6 @@ export function executionOrder(canvas, { only, lane } = {}) {
     visiting.delete(stage); visited.add(stage); result.push(stage);
   };
   active.forEach(visit);
-  // A video result needs both branches, regardless of their visual positions.
-  if (!lane) result.push('delivery');
   return result;
 }
 
@@ -130,29 +106,19 @@ export function stageState(canvas, stage, run) {
   const binding = workflowBinding(canvas);
   const node = binding?.stages[stage];
   const progress = run?.steps?.[stage];
-  if (stage === 'rewrite' && binding && storyInputStage(binding.controller, binding.stages) !== 'rewrite') return { status: 'skipped', detail: '已关闭，使用还原稿' };
-  const images = stage.endsWith('Images') ? imageStageState(canvas, binding, stage) : null;
+  if (stage === 'rewrite' && binding && storyInputStage(binding.controller, binding.stages) !== 'rewrite') return { status: 'skipped', detail: '已关闭，分段剧本直接用识别结果' };
+  if (pendingStages[stage]) return { status: 'skipped', detail: pendingStages[stage] };
+  const images = stage.endsWith('Images') ? imageStageState(canvas, binding, stage)
+    : segmentStages.includes(stage) ? segmentStageState(canvas, binding, stage) : null;
   if (images?.status === 'succeeded' && !['running', 'retrying'].includes(progress?.status)) return images;
   if (['running', 'retrying', 'failed'].includes(progress?.status)) return { ...progress,
     status: progress.status === 'retrying' ? 'running' : progress.status,
     retryCount: Math.max(progress.retryCount || 0, ...Object.values(progress.items || {}).filter(item => item.status !== 'succeeded').map(item => item.retryCount || 0)) };
-  if (stage === 'action' && !actionEnabled(canvas, binding)) return { status: 'skipped', detail: '未启用' };
-  if (stage === 'delivery') return progress || { status: 'pending', detail: '沿用画布剪辑设置' };
   if (!node) return { status: 'missing', detail: '未绑定节点' };
   const m = node.metadata || {};
   if (m.status === 'loading' || ['running', 'queued', 'pending'].includes(m.taskStatus)) return { status: 'running' };
   if (m.status === 'error' || m.taskOutcome?.phase === 'failed') return { status: 'failed', detail: m.error || m.taskError };
   if (images) return images;
-  if (stage === 'video') {
-    const outputs = canvas.nodes.filter(n => n.metadata?.redrawOutput?.controllerNodeId === binding.controller.id
-      && n.metadata.redrawOutput.executionId === binding.controller.metadata.redrawWorkflow.executionId && n.metadata.redrawOutput.stage === 'video');
-    for (const output of outputs) {
-      const problem = videoReviewProblem(output);
-      if (problem) return { status: 'failed', detail: output.title + '：' + problem };
-    }
-    const ready = outputs.filter(n => n.metadata?.storageKey && (!n.metadata.taskId || n.metadata.taskOutcome?.phase === 'ready')).length;
-    return { status: outputs.length && ready === outputs.length ? 'succeeded' : 'pending', detail: `${ready}/${outputs.length}` };
-  }
   if (stage === 'recognition') return { status: m.shotAnalysisInput?.complete && m.shotAnalysisState?.stage === 'completed' ? 'succeeded' : 'pending' };
   if (progress?.status === 'succeeded') return progress;
   if (m.content && m.taskOutcome?.phase === 'ready') return { status: 'succeeded' };
@@ -169,6 +135,20 @@ function imageStageState(canvas, binding, stage) {
     return m?.storageKey?.startsWith('resource:') && (!m.taskId || m.taskOutcome?.phase === 'ready');
   }).length;
   return { status: ready === handoff.count ? 'succeeded' : 'pending', detail: `${ready}/${handoff.count}` };
+}
+
+// The template records which segment nodes belong to this round; each counts once its media is back.
+// A trial round covers only the chosen segments; changing or clearing the choice reopens the stage.
+function segmentStageState(canvas, binding, stage) {
+  const handoff = binding?.stages[stage]?.metadata?.redrawSegmentHandoff;
+  if (!handoff || handoff.executionId !== binding.controller.metadata.redrawWorkflow.executionId) return { status: 'pending' };
+  if (JSON.stringify(handoff.trial || []) !== JSON.stringify(binding.settings.trialSegments || [])) return { status: 'pending' };
+  const real = new Map(canvas.nodes.map(n => [n.id, n]));
+  const ready = (handoff.nodeIds || []).filter(id => {
+    const m = real.get(id)?.metadata;
+    return m?.storageKey?.startsWith('resource:') && (!m.taskId || m.taskOutcome?.phase === 'ready');
+  }).length;
+  return { status: ready === handoff.nodeIds.length ? 'succeeded' : 'pending', detail: `${ready}/${handoff.nodeIds.length}` };
 }
 
 export function reconcileRun(run, host) {

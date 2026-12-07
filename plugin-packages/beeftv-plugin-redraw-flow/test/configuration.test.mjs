@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { createRuntime } from '../runtime.mjs';
 import { workflowBinding } from '../model.mjs';
 
-test('real configuration executor uses the public revision-checked commit contract for directory, references and action', async()=>{
+test('real configuration executor uses the public revision-checked commit contract for directory, references and story settings', async()=>{
   const root=await mkdtemp(join(tmpdir(),'redraw-config-'));
   try {
     const skill=join(root,'skill'), analysis=join(root,'analysis');
@@ -15,8 +15,8 @@ test('real configuration executor uses the public revision-checked commit contra
     await writeFile(join(skill,'scripts','canvas-step.mjs'),'export const execute=()=>{throw new Error("unexpected generation")};');
     await writeFile(join(analysis,'references','runtime.json'),JSON.stringify({dataDir:root}));
     let doc={id:'one',revision:1,nodes:[
-      {id:'control',type:'text',metadata:{redrawWorkflow:{steps:['script','storyboard','characterPlan','video'].map(stage=>({stage,nodeId:stage}))}}},
-      ...['script','storyboard','characterPlan','video'].map(id=>({id,type:id==='video'?'video':'text',position:{x:0,y:0},metadata:{model:'chosen',composerContent:'完整规则'}})),
+      {id:'control',type:'text',metadata:{redrawWorkflow:{steps:['rewrite','script','characterPlan','video'].map(stage=>({stage,nodeId:stage}))}}},
+      ...['rewrite','script','characterPlan','video'].map(id=>({id,type:id==='video'?'video':'text',position:{x:0,y:0},metadata:{model:'chosen',composerContent:'完整规则'}})),
       {id:'face',type:'image',title:'小明.png',metadata:{storageKey:'resource:face'}}],connections:[]};
     const calls=[];
     const client={call:async(tool,args)=>{
@@ -51,19 +51,33 @@ test('real configuration executor uses the public revision-checked commit contra
     await runtime.configure(await runtime.read(),'attach-references',{kind:'characters',nodeIds:['face']});
     assert(doc.connections.some(e=>e.fromNodeId==='face'&&e.toNodeId==='characterPlan'));
     assert.equal(doc.nodes.find(n=>n.id==='script').metadata.composerContent,'完整规则');
-    await runtime.configure(await runtime.read(),'action');
-    assert.equal(workflowBinding(doc).stages.action.metadata.model,'chosen');
-    assert.equal(workflowBinding(doc).stages.action.metadata.composerContent,
-      await readFile(new URL('../assets/action-prompt.txt', import.meta.url), 'utf8'));
-    assert.equal(workflowBinding(doc).stages.storyboard.metadata.composerContent,'完整规则');
+    await runtime.configure(await runtime.read(),'rewrite',{enabled:true,mode:'light'});
+    assert.equal(workflowBinding(doc).settings.rewriteMode,'light');
+    assert(doc.connections.some(e=>e.fromNodeId==='rewrite'&&e.toNodeId==='script'));
+    await runtime.configure(await runtime.read(),'rewrite',{enabled:false});
+    assert(doc.connections.some(e=>e.fromNodeId==='control'&&e.toNodeId==='script'));
+    assert(!doc.connections.some(e=>e.fromNodeId==='rewrite'&&e.toNodeId==='script'));
+    assert.equal(workflowBinding(doc).settings.rewriteMode,'light');
+    await runtime.configure(await runtime.read(),'rewrite',{enabled:true});
+    assert.deepEqual(await runtime.configure(await runtime.read(),'segment-length',{preset:'perCall'}),{preset:'perCall'});
+    assert.deepEqual(workflowBinding(doc).settings.segmentLength,{preset:'perCall'});
+    await runtime.configure(await runtime.read(),'segment-length',{preset:'custom',min:'8',max:'12'});
+    assert.deepEqual(workflowBinding(doc).settings.segmentLength,{preset:'custom',min:8,max:12});
+    await assert.rejects(runtime.configure(await runtime.read(),'segment-length',{preset:'custom',min:12,max:8}),/最长不小于最短/);
+    assert.deepEqual(await runtime.configure(await runtime.read(),'trial-segments',{segments:['7',3,3]}),{segments:[3,7]});
+    assert.deepEqual(workflowBinding(doc).settings.trialSegments,[3,7]);
+    await assert.rejects(runtime.configure(await runtime.read(),'trial-segments',{segments:['三']}),/试拍分段请填写段号/);
+    await runtime.configure(await runtime.read(),'trial-segments',{segments:[]});
+    assert.deepEqual(workflowBinding(doc).settings.trialSegments,[]);
     const stale=structuredClone(doc);doc.revision++;
     await assert.rejects(runtime.patch(stale,[]));
     assert(!calls.includes('canvas.document.patch'));
-    const storyboard=doc.nodes.find(n=>n.id==='storyboard');
-    Object.assign(storyboard.metadata,{content:'【视频编号01】\n尚未完成全稿。',taskOutcome:{phase:'ready',regenerate:'allowed'}});
-    assert.equal(await runtime.delivered(await runtime.read(),'storyboard'),false);
-    storyboard.metadata.content='【视频编号01】\n人物走到出口。';
-    assert.equal(await runtime.delivered(await runtime.read(),'storyboard'),true);
+    Object.assign(doc.nodes.find(n=>n.id==='rewrite').metadata,{content:'## 原声文案\n1. 小诺（内心OS）：他是谁？\n',taskOutcome:{phase:'ready'}});
+    const script=doc.nodes.find(n=>n.id==='script');
+    Object.assign(script.metadata,{content:'只有一段说明，没有分段',taskOutcome:{phase:'ready',regenerate:'allowed'},storyCheck:{sourceSeconds:4}});
+    assert.equal(await runtime.delivered(await runtime.read(),'script'),false);
+    script.metadata.content='## 第01段｜开门｜4秒\n**时间地点：** 傍晚，客厅\n**出场：** 小诺\n**关键帧：** 小诺推门。\n\n| 秒 | 画面 | 台词 | 表情 · 语气 · 内心 |\n|---|---|---|---|\n| 0—2 | 小诺推门 | **小诺（内心OS）：** 他是谁？ | 眉头一紧 |\n| 2—4 | 小诺停住 | — | 屏住呼吸 |\n';
+    assert.equal(await runtime.delivered(await runtime.read(),'script'),true);
     await runtime.close();
   }finally{assert.equal(dirname(resolve(root)),resolve(tmpdir()));await rm(root,{recursive:true,force:true});}
 });

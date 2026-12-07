@@ -15,13 +15,10 @@ export function filmCoverSource(canvas, timeline, resourceKey) {
       const sourceIds = new Set([...(controller?.metadata?.referenceNodeIds || []),
         ...(canvas.connections || []).filter(edge => edge.toNodeId === origin.controllerNodeId).map(edge => edge.fromNodeId)]);
       const inputs = canvas.nodes.filter(item => sourceIds.has(item.id) && item.type === "video");
-      const creative = workflow?.profile === 'laoli';
-      const source = creative && canvas.nodes.find(item => item.id === workflow.steps?.find(step => step.stage === 'source')?.nodeId);
-      if (creative ? workflow.executionId !== origin.executionId || !source?.metadata?.content?.trim() || source.metadata.content !== workflow.sourceText
-        : !state || state.inputChanged || state.executionId !== origin.executionId || inputs.length !== 1
+      if (!state || state.inputChanged || state.executionId !== origin.executionId || inputs.length !== 1
         || (workflow && workflow.executionId !== origin.executionId)
         || resourceKey(inputs[0]) !== `resource:${state.sourceResourceId}`) return { problem: "原片或识别轮次已变化，请使用本轮的新分镜生成封面" };
-      identities.add(`${origin.controllerNodeId}:${origin.executionId}:${creative ? workflow.sourceIdentity : state.sourceResourceId}`);
+      identities.add(`${origin.controllerNodeId}:${origin.executionId}:${state.sourceResourceId}`);
       const scriptId = workflow?.steps?.find(step => step.stage === "script")?.nodeId;
       if (scriptId) {
         const script = canvas.nodes.find(item => item.id === scriptId);

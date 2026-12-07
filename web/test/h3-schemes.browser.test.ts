@@ -252,6 +252,24 @@ for (const theme of ['light', 'dark']) test(`local refinement defaults off, save
     } finally { await page.close(); }
 }, 30_000);
 
+test("the H3 cloud prompt polish switch belongs to H3 cloud models, keeps its choice across routes and saves with the model", async () => {
+    const page = await browser.newPage();
+    try {
+        const errors = await open(page, '?polish'); await settings(page);
+        const polish = page.getByRole('switch', { name: '官方提示词润色' });
+        expect(await polish.getAttribute('aria-checked')).toBe('false');
+        await polish.click(); expect(await polish.getAttribute('aria-checked')).toBe('true');
+        await chooseRoute(page, 'local'); expect(await polish.count()).toBe(0);
+        await chooseRoute(page, 'api'); expect(await polish.getAttribute('aria-checked')).toBe('true');
+        await confirm(page).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        expect(await page.evaluate(() => (window as any).__routes.saves.at(-1))).toEqual({ canvasId: 'A', value: { model: 'api::h3', polish: true } });
+        await settings(page); expect(await polish.getAttribute('aria-checked')).toBe('true');
+        await polish.click(); await confirm(page).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        expect(await page.evaluate(() => (window as any).__routes.saves.at(-1))).toEqual({ canvasId: 'A', value: { model: 'api::h3', polish: false } });
+        expect(errors).toEqual([]);
+    } finally { await page.close(); }
+}, 20_000);
+
 test("manual memory release is local only, blocks duplicate clicks and displays real errors without saving the route", async () => {
     const page = await browser.newPage();
     try {

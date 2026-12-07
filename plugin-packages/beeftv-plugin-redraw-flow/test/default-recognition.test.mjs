@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadTemplate } from '../template.mjs';
 import { workflowBinding, inputsOf } from '../model.mjs';
-import { recognitionPrompt, recognitionDescription, recognitionDefaults, syncRedrawRecognitionRules } from '../../../scripts/sync-redraw-recognition-rules.mjs';
+import { recognitionDescription, recognitionDefaults, recognitionModelKey, syncRedrawRecognitionRules } from '../../../scripts/sync-redraw-recognition-rules.mjs';
 
 const rules = await readFile(new URL('../assets/recognition-rules.md', import.meta.url), 'utf8');
+const directPrompt = (await readFile(new URL('../assets/recognition-prompt.txt', import.meta.url), 'utf8')).trim();
 
 for (const separate of [false, true]) test(`recognition defaults load complete rules and preserve current work (${separate ? 'separate node' : 'controller'})`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'redraw-recognition-'));
@@ -55,10 +56,11 @@ for (const separate of [false, true]) test(`recognition defaults load complete r
     const binding = workflowBinding(first), recognition = binding.stages.recognition;
     const source = inputsOf(first, recognition).find(n => n.type === 'video');
     assert.notEqual(source.id, unrelated.id);
-    assert.equal(recognition.metadata.prompt, recognitionPrompt(rules, source.id));
-    assert.equal(recognition.metadata.composerContent, recognitionPrompt(rules, source.id));
+    assert.equal(recognition.metadata.prompt, directPrompt);
+    assert.equal(recognition.metadata.composerContent, directPrompt);
+    assert(directPrompt.includes('"utterances"'));
     assert.equal(recognition.metadata.content, recognitionDescription);
-    assert.equal(recognition.metadata.model, 'original-model');
+    assert.equal(recognition.metadata.model, recognitionModelKey);
 
     recognition.metadata = { ...recognition.metadata, prompt: '用户规则', composerContent: '用户规则', content: '已完成全文',
       model: 'chosen-model', taskId: 'accepted-task', storageKey: 'resource:finished',
@@ -66,11 +68,22 @@ for (const separate of [false, true]) test(`recognition defaults load complete r
     first.connections = first.connections.filter(e => e.fromNodeId !== recognition.id || e.toNodeId !== 'restoration');
     assert.deepEqual(await loadTemplate(first, template), first);
 
+    // Only the old program-generated sampled default is upgraded; its results stay until rerun.
+    const legacy = structuredClone(first), legacyNode = workflowBinding(legacy).stages.recognition;
+    const oldDefault = '完整执行已安装「拉片」技能的原声音画识别规则，画面使用当前所选模型。\n\n旧规则';
+    Object.assign(legacyNode.metadata, { prompt: oldDefault, composerContent: oldDefault, model: 'old-sampled-model' });
+    const upgraded = workflowBinding(await loadTemplate(legacy, template)).stages.recognition;
+    assert.equal(upgraded.metadata.composerContent, directPrompt);
+    assert.equal(upgraded.metadata.prompt, directPrompt);
+    assert.equal(upgraded.metadata.model, recognitionModelKey);
+    assert.equal(upgraded.metadata.content, '已完成全文');
+    assert.equal(upgraded.metadata.taskId, 'accepted-task');
+
     if (separate) {
       const missing = structuredClone(first);
       missing.nodes = missing.nodes.filter(n => n.id !== recognition.id);
       const restored = await loadTemplate(missing, template), fresh = workflowBinding(restored).stages.recognition;
-      assert.equal(fresh.metadata.prompt, recognitionPrompt(rules, source.id));
+      assert.equal(fresh.metadata.prompt, directPrompt);
       assert.deepEqual(restored.nodes.find(n => n.id === unrelated.id), unrelated);
       assert.deepEqual(workflowBinding(restored).stages.restoration, binding.stages.restoration);
     }

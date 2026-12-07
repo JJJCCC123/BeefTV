@@ -2,6 +2,7 @@ import { executionOrder, workflowBinding, settingsPatch, inputsOf } from './mode
 import { scheduleWorkflow } from './schedule.mjs';
 import { retryOperation } from './retry.mjs';
 import { sourceBatch } from './source-batch.mjs';
+import { approveReview, reviewHold } from './review-gates.mjs';
 
 export async function executeWorkflow(request, runtime, stopped = () => false) {
   const read = () => runtime.read(request.canvasId);
@@ -12,8 +13,9 @@ export async function executeWorkflow(request, runtime, stopped = () => false) {
   let doc = await read(), binding = workflowBinding(doc);
   if (!binding) throw new Error('请先加载模式');
   // Validate the live graph before importing a file or starting generation.
-  executionOrder(doc, { only: request.stage, lane: request.kind });
-  const partial = Boolean(request.stage || request.kind);
+  const order = executionOrder(doc, { only: request.stage, lane: request.kind });
+  // Without an export step a run cannot finish a source, so it never advances or archives the directory.
+  const partial = Boolean(request.stage || request.kind) || !order.includes('delivery');
   const previous = binding.controller.metadata.pluginData?.redrawRun;
   if (previous?.operationId === request.operationId && previous.status === 'succeeded') return previous;
   let files = partial
@@ -27,8 +29,12 @@ export async function executeWorkflow(request, runtime, stopped = () => false) {
     run.batch = sourceBatch(files, run, directory, binding.settings.videoLimit);
     files = run.batch.files;
   }
+  // Reviews belong to 一键开始 and only when the canvas turns them on (off by default: the user judges the finished
+  // video). A single step or the asset line is the user's own explicit choice, and an open review stays open
+  // through it until the next 一键开始 approves it.
+  const full = !request.stage && !request.kind, reviewing = full && binding.settings.reviewStops === true;
+  if (full) { run = approveReview(run, previous); delete run.waiting; }
   run = { ...run, operationId: request.operationId, stage: request.stage, kind: request.kind, status: 'running', error: '', updatedAt: new Date().toISOString() };
-  delete run.waiting;
   let publishing = Promise.resolve();
   const publish = () => {
     const snapshot = structuredClone(run);
@@ -53,22 +59,17 @@ export async function executeWorkflow(request, runtime, stopped = () => false) {
       if (file && run.completed.includes(file.identity)) { await finishSource(file); continue; }
       if (file) {
         await runtime.importSource(await read(), file);
-        if (run.sourceIdentity !== file.identity) run.steps = {};
+        if (run.sourceIdentity !== file.identity) { run.steps = {}; run.reviews = {}; delete run.waiting; }
         run.sourceIdentity = file.identity; run.sourceName = file.name;
         await publish();
       } else if (await runtime.ensureSource?.(await read())) {
-        run.steps = {};
+        run.steps = {}; run.reviews = {}; delete run.waiting;
         await publish();
       }
       // Re-read the graph at every boundary. Never cache a model or prompt across steps.
       await scheduleWorkflow(read, request, async stage => {
         const doc = await read(), binding = workflowBinding(doc), node = binding.stages[stage];
         const basis = await runtime.basis(doc, node, stage);
-        const waiting = await runtime.beforeStage?.(doc, stage);
-        if (waiting) {
-          run.steps[stage] = { ...run.steps[stage], status: 'waiting', nodeId: node?.id, detail: waiting.message };
-          throw Object.assign(new Error(waiting.message), { flowCode: 'workflow-confirmation', waiting });
-        }
         const old = run.steps[stage];
         if (old?.status === 'succeeded' && old.basis === basis && await runtime.delivered(doc, stage)) return;
         // The original receipt survives status/config changes and process restarts.
@@ -118,7 +119,7 @@ export async function executeWorkflow(request, runtime, stopped = () => false) {
           await publish();
           throw error;
         }
-      }, stopped);
+      }, stopped, (stage, order) => reviewing ? reviewHold(run, order, stage) : null);
       if (stopped()) break;
       if (file && !partial) {
         // Persist success before touching the original. Archival failure may be

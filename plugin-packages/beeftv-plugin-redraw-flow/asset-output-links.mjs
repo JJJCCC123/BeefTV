@@ -17,7 +17,13 @@ export function syncAssetOutputLinks(canvas) {
     }
   }
   const seen = new Set(); let changed = false;
+  const earlierRound = id => {
+    const item = nodes.get(id)?.metadata?.redrawAssetItem;
+    return item?.controllerNodeId === binding.controller.id && item.executionId !== executionId;
+  };
   canvas.connections = canvas.connections.filter(edge => {
+    // An earlier round's images stay on the canvas with their own tasks, but no plan of this round made them.
+    if (edge.id === 'redraw-asset-output-' + edge.toNodeId && earlierRound(edge.toNodeId)) { changed = true; return false; }
     const source = sources.get(edge.toNodeId);
     if (!source) return true;
     if (edge.id === 'redraw-asset-output-' + edge.toNodeId && edge.fromNodeId !== source) { changed = true; return false; }

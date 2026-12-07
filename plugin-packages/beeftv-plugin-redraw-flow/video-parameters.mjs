@@ -10,7 +10,8 @@ const ratioNumber = value => {
   return match && Number(match[1]) / Number(match[2]);
 };
 
-export function automaticVideoParameters(source, capability) {
+// The orientation always follows the original; the resolution is the canvas's chosen one when the model offers it.
+export function automaticVideoParameters(source, capability, chosen) {
   const { width, height } = source;
   if (!(Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0)) throw flowFault('video-source-dimensions', '无法读取当前原视频的画幅，请重新读取原视频');
   const ratio = width / height;
@@ -20,8 +21,8 @@ export function automaticVideoParameters(source, capability) {
   const size = candidates.reduce((best, value) => Math.abs(Math.log(ratioNumber(value) / ratio)) < Math.abs(Math.log(ratioNumber(best) / ratio)) ? value : best);
   const resolutions = capability.resolutions || [];
   const numeric = resolutions.map(value => ({ value, pixels: Number(String(value).match(/^(\d+)p$/i)?.[1]) })).filter(item => item.pixels > 0).sort((a,b) => a.pixels - b.pixels);
-  // Match the original's short edge to the service's supported output sizes.
-  const vquality = numeric.length ? (numeric.filter(item => item.pixels <= Math.min(width, height)).at(-1) || numeric[0]).value
+  // Otherwise match the original's short edge to the service's supported output sizes.
+  const vquality = chosen && resolutions.includes(chosen) ? chosen : numeric.length ? (numeric.filter(item => item.pixels <= Math.min(width, height)).at(-1) || numeric[0]).value
     : capability.defaultResolution || resolutions[0];
   return { size: String(size).split(' ')[0], vquality };
 }
@@ -51,8 +52,9 @@ export async function readVideoCapability(runtime, template, providedCatalog) {
 }
 
 export async function readVideoParameters(runtime, doc, template, providedCatalog) {
-  const sources = inputsOf(doc, workflowBinding(doc).controller).filter(n => n.type === 'video');
+  const { controller, settings } = workflowBinding(doc);
+  const sources = inputsOf(doc, controller).filter(n => n.type === 'video');
   if (sources.length !== 1) throw flowFault('video-source-binding', '自动视频参数需要当前画布连接唯一原视频');
   const dimensions = await readSourceDimensions(runtime, sources[0]);
-  return automaticVideoParameters(dimensions, await readVideoCapability(runtime, template, providedCatalog));
+  return automaticVideoParameters(dimensions, await readVideoCapability(runtime, template, providedCatalog), settings.videoResolution);
 }

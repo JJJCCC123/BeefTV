@@ -8,7 +8,6 @@ import type { CanvasToolContext } from "../plugin-types";
 import type { CanvasNodeData } from "@/types/canvas";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useCanvasNodeActions } from "@/components/canvas/canvas-node-action-context";
-import { useCanvasToolbarPanel } from "@/components/canvas/canvas-toolbar-panel-context";
 import { http } from "@/services/api/request";
 import { getDesktopAppBinding } from "@/services/desktop-runtime";
 import { refreshLocalCanvasProjectIfChanged, syncLocalCanvasProjectToBackend } from "@/services/local-workspace-repository";
@@ -19,21 +18,12 @@ import { subscribeRedrawVideoModel, subscribeRedrawVideoSettings, type VideoSett
 import { ownsWorkflowVideo } from "../../../../../plugin-packages/beeftv-plugin-redraw-flow/video-mode.mjs";
 import { modelOptionName, resolveModelChannel, useConfigStore } from "@/stores/use-config-store";
 import { videoMode } from "../../../../../plugin-packages/beeftv-plugin-redraw-flow/video-mode.mjs";
-import { laoliModeForCanvas } from "../../../../../plugin-packages/beeftv-plugin-laoli-flow/modes.mjs";
 import { redrawFlowPath as path, submitRedrawFlow } from "./redraw-flow-api";
 import "../../../../../plugin-packages/beeftv-plugin-redraw-flow/style.css";
 
 const RedrawFlowView = createRedrawFlowView(React, icons);
-type InlineMode = { label: string; switchMode?: () => void; notices?: React.ReactNode };
-
-export function RedrawFlowModePreview({ mode, busy, error, load }: { mode: InlineMode; busy: boolean; error: string; load: () => void }) {
-    return <RedrawFlowView canvas={{ nodes: [], connections: [] }} inline preview modeLabel={mode.label}
-        onSwitchMode={mode.switchMode} busy={busy} error={error} load={load} Modal={AppModal} />;
-}
-
-export function RedrawFlowHost({ canvasId, document: live, mode, view, label, initialOpen }: CanvasToolContext & { mode?: InlineMode; view?: typeof RedrawFlowView; label?: string; initialOpen?: boolean }) {
+function RedrawFlowHost({ canvasId, document: live }: CanvasToolContext) {
     const actions = useCanvasNodeActions();
-    const { openPanel } = useCanvasToolbarPanel();
     const navigate = useNavigate();
     const config = useConfigStore(state => state.config);
     const [videoSettingsRequest, setVideoSettingsRequest] = useState<VideoSettingsRequest>();
@@ -91,10 +81,7 @@ export function RedrawFlowHost({ canvasId, document: live, mode, view, label, in
     const channel = model && !model.startsWith("app-h3::") ? resolveModelChannel(config, model) : undefined;
     const protocol = channel?.modelProfiles?.find(item => item.model === modelOptionName(model || ""))?.protocol || channel?.interfaceType;
     run = reconcileRun(run, runtime);
-    const FlowView = view || RedrawFlowView;
-    return <FlowView key={canvasId} canvas={live} run={run} inline={Boolean(mode)} modeLabel={mode?.label || label} onSwitchMode={mode?.switchMode} initialOpen={initialOpen}
-        modeNotices={mode?.notices}
-        dockHidden={!mode && openPanel === "laoli-entry"} stopping={Boolean(runtime.stopping)} error={error || runtime.error || pollError} busy={busyCanvas === canvasId || Boolean(runtime.running)} settingsBusy={busyCanvas === canvasId} Modal={AppModal}
+    return <RedrawFlowView key={canvasId} canvas={live} run={run} stopping={Boolean(runtime.stopping)} error={error || runtime.error || pollError} busy={busyCanvas === canvasId || Boolean(runtime.running)} settingsBusy={busyCanvas === canvasId} Modal={AppModal}
         load={() => perform({ action: "load" })}
         execute={(stage?: string, value?: unknown) => perform({ action: "run", ...(stage ? { stage } : {}), ...(value ? { value } : {}) })}
         executeLane={() => perform({ action: "run", kind: "assets" })}
@@ -117,7 +104,6 @@ export function RedrawFlowHost({ canvasId, document: live, mode, view, label, in
                 if (current.current === canvasId) actions.focusNode?.(nodeIds[0]);
             } });
         }}
-        enableAction={() => perform({ action: "configure", kind: "action" })}
         configure={(kind: string, value: unknown) => perform({ action: "configure", kind, value }, true)}
         videoRoute={{ mode: videoMode(model, protocol), channel: channel?.name }} videoSettingsRequest={videoSettingsRequest?.canvasId === canvasId ? videoSettingsRequest : undefined}
         videoOptions={async () => {
@@ -140,8 +126,7 @@ export function RedrawFlowHost({ canvasId, document: live, mode, view, label, in
 
 const releaseRedrawFlow = contributeSlot("local-redraw-flow", "canvas.toolbar.main", {
     id: "redraw-flow", label: "爆款转绘", order: 2000,
-    render: (ctx: CanvasToolContext) => ctx.canvasId && !laoliModeForCanvas(ctx.canvasId)
-        ? <RedrawFlowHost {...ctx} /> : null,
+    render: (ctx: CanvasToolContext) => ctx.canvasId ? <RedrawFlowHost {...ctx} /> : null,
 });
 const releaseVideoExecutor = contributeSlot("local-redraw-flow", "canvas.nodeExecutor", {
     id: "h3-video",

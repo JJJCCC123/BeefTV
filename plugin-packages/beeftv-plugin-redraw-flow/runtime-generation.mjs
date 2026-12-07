@@ -11,6 +11,44 @@ export function generationFailure(node, message, task) {
   });
 }
 
+// Only a node about to send a new image waits its turn; one that already has a task is just collected.
+async function paceNewImage(runtime, id, confirmedTaskId) {
+  if (!runtime.paceImage) return;
+  if (confirmedTaskId || !(await runtime.read()).nodes.find(n => n.id === id)?.metadata?.taskId) await runtime.paceImage();
+}
+
+// One asset image or keyframe: wait its turn when it sends a new image, submit, collect. When the main channel returns
+// nothing, the same node goes once more to the canvas's fallback image model.
+export async function generateImage(runtime, retryItem, id, confirmedTaskId, prepare = async () => {}) {
+  const attempt = (key, confirmed) => retryItem(key, async () => {
+    runtime.checkStopped?.();
+    await prepare();
+    await paceNewImage(runtime, id, confirmed);
+    const receipt = await runtime.submitGeneration(id, 'image', { confirmedTaskId: confirmed });
+    confirmed = undefined;
+    return runtime.collectGeneration(receipt);
+  });
+  try {
+    return await attempt(id, confirmedTaskId);
+  } catch (error) {
+    const failedTaskId = error.flowCode === 'generation-failed' ? await switchToFallbackImage(runtime, id) : null;
+    if (!failedTaskId) throw error;
+    return attempt(id + '#fallback', failedTaskId);
+  }
+}
+
+// Each image switches once: the failed task and the main model stay on the node as imageFallback.
+async function switchToFallbackImage(runtime, id) {
+  return runtime.exclusive(async () => {
+    const doc = await runtime.read(), fallback = workflowBinding(doc).settings.imageFallbackModel;
+    const node = doc.nodes.find(n => n.id === id), m = node?.metadata;
+    if (!fallback || !m?.taskId || m.storageKey || m.imageFallback || m.model === fallback) return null;
+    const metadata = { ...m, model: fallback, imageFallback: { taskId: m.taskId, model: m.model } };
+    await runtime.commitUnlocked(doc, { ...doc, nodes: doc.nodes.map(n => n.id === id ? { ...n, metadata } : n) });
+    return m.taskId;
+  });
+}
+
 export function generationExecutor(runtime, state, directory) {
   const observations = new Map();
   return {
@@ -34,6 +72,9 @@ export function generationExecutor(runtime, state, directory) {
       const receiptFile = join(directory, 'submission-' + hash(retryOf ? [executionId, id, retryOf] : [executionId, id]) + '.json');
       let intent = await state.readJSON(receiptFile);
       if (intent?.rejected?.reason === 'revision_conflict') intent = null;
+      // Submission binds its task to the node at once, so an accepted receipt whose task the node does not carry
+      // belongs to a deleted node that had the same id (a rebuilt asset or segment); this node starts afresh.
+      if (intent?.receipt && !node.metadata.taskId) intent = null;
       if (!intent) {
         const proposal = await runtime.client.call('canvas.generation.propose', { canvasId: doc.id, nodeIds: [id], kind, ...(retryOf ? {regenerate: true} : {}) });
         if (!proposal.proposalId || !proposal.source) throw new Error('生成单未返回有效身份');
@@ -73,9 +114,6 @@ export function generationExecutor(runtime, state, directory) {
         }
         const task = result.tasks?.find(item => item.taskId === taskId);
         if (task) observations.set(taskId, task);
-        // Scan all current item outputs on each observation, so a later image
-        // can connect while the first submitted task is still pending or fails.
-        if (node.type === 'image' && node.metadata?.redrawAssetItem) await runtime.refreshAssets(executionId);
         if (result.completed && result.bound && !result.bindingObservationFailed) return { nodeId, taskId };
         if (result.failed || result.cancelled) {
           const latest = (await runtime.read()).nodes.find(n => n.id === nodeId);
@@ -93,6 +131,7 @@ async function submitScoped(runtime, state, directory, doc, node, kind, executio
   const file = join(directory, 'scoped-submission-' + hash([executionId, node.id, scope]) + '.json');
   let intent = await state.readJSON(file);
   if (intent?.rejected?.reason === 'revision_conflict') intent = null;
+  if (intent?.receipt && !node.metadata.taskId) intent = null; // a deleted node's receipt, as above
   if (intent?.receipt) {
     if (node.metadata.taskId !== intent.receipt.taskId) throw Object.assign(new Error('节点已关联另一任务，请重读当前节点后继续'), { retryable: false });
     return intent.receipt;

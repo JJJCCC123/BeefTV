@@ -27,7 +27,11 @@
 .redraw-flow-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: center; }
 .redraw-flow-common, .redraw-flow-line, .redraw-flow-asset-steps { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .redraw-flow-common { flex-wrap: wrap; }
-.redraw-flow-panel .redraw-flow-rewrite-switch[aria-pressed="true"] { border-color: var(--user-action-bg); background: var(--user-action-bg); color: var(--user-action-foreground); }
+.redraw-flow-choices { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--user-border); border-radius: var(--r-md); }
+.redraw-flow-panel .redraw-flow-choices button { min-height: 32px; padding: 0 10px; border-color: transparent; font-size: 13px; line-height: 20px; }
+.redraw-flow-panel .redraw-flow-choices button[aria-pressed="true"] { border-color: var(--user-action-bg); background: var(--user-action-bg); color: var(--user-action-foreground); }
+.redraw-flow-custom-length { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--user-ink-muted); }
+.redraw-flow-custom-length input { width: 56px; min-height: 32px; padding: 0 8px; border: 1px solid var(--user-border); border-radius: var(--r-sm); background: var(--user-surface); color: var(--user-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .redraw-flow-branches { display: grid; gap: 16px; min-width: 0; }
 .redraw-flow-line { min-height: 40px; flex-wrap: wrap; row-gap: 8px; }
 .redraw-flow-line-label { flex: 0 0 32px; color: var(--user-ink-muted); font-size: 14px; }
@@ -49,6 +53,7 @@
 .redraw-flow-arrow { flex: 0 0 12px; width: 12px; color: var(--user-ink-muted); }
 .redraw-flow-spinner { animation: redraw-flow-spin 1s linear infinite; }
 .redraw-flow-error { color: var(--status-error); white-space: normal; overflow-wrap: anywhere; margin: 6px 0; }
+.redraw-flow-review { color: var(--user-ink); white-space: normal; overflow-wrap: anywhere; margin: 6px 0; font-size: 13px; line-height: 20px; }
 .redraw-flow-empty, .redraw-flow-step-hint { margin: 12px 0 0; color: var(--user-ink-muted); font-size: 12px; }
 .redraw-flow-selection { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--user-border); margin-top: 16px; padding-top: 12px; }
 .redraw-flow-selection strong { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -78,11 +83,11 @@
 .redraw-flow-video-settings select, .redraw-flow-video-settings input { width: 100%; }
 .redraw-flow-video-settings p { margin: 0; font-size: var(--fs-caption); line-height: 20px; font-weight: 400; color: var(--user-ink-muted); overflow-wrap: anywhere; }
 .redraw-flow-video-settings .redraw-flow-error { color: var(--status-error); }
-.redraw-flow-local-refinement { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.redraw-flow-local-refinement > div { min-width: 0; font-size: var(--typ-caption); line-height: 20px; }
-.redraw-flow-local-refinement button { flex: none; min-width: 52px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--user-border); border-radius: var(--r-md); background: var(--user-surface); color: var(--user-ink); font: inherit; cursor: pointer; }
-.redraw-flow-local-refinement button[aria-checked="true"] { border-color: var(--user-action-bg); background: var(--user-action-bg); color: var(--user-action-foreground); }
-.redraw-flow-local-refinement button:disabled { cursor: default; opacity: .5; }
+.redraw-flow-video-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.redraw-flow-video-switch > div { min-width: 0; font-size: var(--typ-caption); line-height: 20px; }
+.redraw-flow-video-switch button { flex: none; min-width: 52px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--user-border); border-radius: var(--r-md); background: var(--user-surface); color: var(--user-ink); font: inherit; cursor: pointer; }
+.redraw-flow-video-switch button[aria-checked="true"] { border-color: var(--user-action-bg); background: var(--user-action-bg); color: var(--user-action-foreground); }
+.redraw-flow-video-switch button:disabled { cursor: default; opacity: .5; }
 .redraw-flow-video-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .redraw-flow-video-actions button { min-height: 28px; border: 1px solid var(--user-border); background: var(--user-surface); color: var(--user-ink); border-radius: var(--r-md); font: inherit; padding: 3px 7px; cursor: pointer; }
 .redraw-flow-video-settings :focus-visible { outline: 2px solid var(--user-action-bg); outline-offset: 2px; }
