@@ -12,9 +12,10 @@ import { executeVideos } from './runtime-videos.mjs';
 import { h3Connection } from './runtime-h3.mjs';
 import { configureVideo, videoModels, videoModelDefaults } from './video-settings.mjs';
 import { releaseVideoMemory } from './runtime-local.mjs';
+import { scriptRevision } from './shot-script.mjs';
 import { readVideoParameters } from './video-parameters.mjs';
 import { executeTextStage } from './runtime-text.mjs';
-import { applyInstruction, executeStoryStage, normalizeStoryOutput } from './runtime-story.mjs';
+import { applyInstruction, buildScriptStage, executeStoryStage } from './runtime-story.mjs';
 import { extractionInstructions } from './asset-prompts.mjs';
 import { storyPlan, storyStages } from './story-instruction.mjs';
 import { resolveSegmentLength } from './segment-script.mjs';
@@ -255,6 +256,7 @@ export async function createRuntime(boot, injected, { signal } = {}) {
           await runtime.delay(2000);
         }
       }
+      if (stage === 'script') return buildScriptStage(runtime);
       if (storyStages.includes(stage)) return executeStoryStage(runtime, step, state, directory, stage, intent);
       if (extractionInstructions[stage]) await applyInstruction(runtime, stage, extractionInstructions[stage]);
       return executeTextStage(runtime, step, state, directory, stage, intent);
@@ -266,7 +268,6 @@ export async function createRuntime(boot, injected, { signal } = {}) {
       const stages = Object.fromEntries(allowed.filter(s => binding.stages[s]).map(s => [s, { nodeId: binding.stages[s].id }]));
       if (JSON.stringify(current.binding?.stages) !== JSON.stringify(stages)) await step.execute({ ...task, op: 'bind', expectedRevision: current.binding?.revision || 0, stages }, client);
     },
-    normalizeText: stage => normalizeStoryOutput(runtime, stage),
     generate: async (id, kind) => runtime.collectGeneration(await runtime.submitGeneration(id, kind)),
   };
   Object.assign(runtime, generationExecutor(runtime, state, directory));
@@ -278,11 +279,11 @@ export async function createRuntime(boot, injected, { signal } = {}) {
 function storySettings(doc, stage) {
   const binding = workflowBinding(doc);
   if (stage === 'recognition') return timelineInstruction;
+  if (stage === 'script') return [binding.settings.segmentLength || null, binding.stages.video?.metadata?.model || null, scriptRevision];
   if (!storyStages.includes(stage)) return null;
   let rules;
   try { rules = storyPlan(doc, binding, stage).instruction; } catch (error) { rules = error.message; }
   if (stage === 'rewrite') return [rewriteMode(binding.controller), rules];
-  if (stage === 'script') return [binding.settings.segmentLength || null, binding.stages.video?.metadata?.model || null, rules];
   return [binding.settings.trialSegments || [], rules];
 }
 

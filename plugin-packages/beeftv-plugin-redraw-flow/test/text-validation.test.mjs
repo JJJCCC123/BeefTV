@@ -27,25 +27,18 @@ test('the rewrite must fit the source length at the generator speaking rate', ()
     /故事改写没有通过检查/.test(error.message) && /按语速估算需要/.test(error.problems[0]));
 });
 
-test('the script keeps every upstream line verbatim, follows the length setting, and reads recognition when rewrite is off', () => {
-  const good = script(['| 0—4 | 女孩推门 | **女孩（内心OS）：** 他是谁？ | 眉头一紧 |', '| 4—8 | 女孩停住 | **女孩：** 叔叔，你找谁？ | 声音发细 |']);
-  validateTextOutput(fixture({ scriptText: good }), 'script');
-  const changed = good.replace('叔叔，你找谁？', '叔叔你是谁？');
-  assert.throws(() => validateTextOutput(fixture({ scriptText: changed }), 'script'), error => error.problems.some(p => /台词与上游原声文案不一致/.test(p)));
-  const tooLong = fixture({ scriptText: good, check: { sourceSeconds: 8, minSegmentSeconds: 2, maxSegmentSeconds: 5 } });
-  assert.throws(() => validateTextOutput(tooLong, 'script'), error => error.problems.some(p => /超过单段上限 5 秒/.test(p)));
-  const off = configureStoryRewrite(fixture({ rewrite: '## 原声文案\n1. 别人（现场对白）：完全不同\n', scriptText: good }), workflowBinding(fixture()), false);
-  validateTextOutput(off, 'script');
-  assert.throws(() => validateTextOutput(fixture({ scriptText: '我需要更多信息才能写剧本' }), 'script'), error => error.problems.some(p => /没有找到/.test(p)));
-});
-
-test('instructions carry the rewrite mode, dialogue limits, segment range and the capped model maximum', () => {
+test('the rewrite instruction carries the mode and the dialogue limits, and a repair hands back the problems with the draft', () => {
   const doc = fixture(), binding = workflowBinding(doc);
   binding.controller.metadata.pluginData = { redrawMode: { rewriteMode: 'light', segmentLength: { preset: 'perCall' } } };
   const rewrite = storyPlan(doc, workflowBinding(doc), 'rewrite');
   assert.match(rewrite.instruction, /本次改写方式：轻度改写/);
   assert.match(rewrite.instruction, /原片时长 8 秒，原声 2 句/);
-  assert.deepEqual(rewrite.check, { sourceSeconds: 8 });
+  assert.deepEqual(rewrite.check, { sourceSeconds: 8, lines: 2 });
+  // Every line goes back on its source shot, so the rewrite keeps the count and order and only rewords.
+  assert.match(rewrite.instruction, /必须还是 2 句，和原片一句对一句/);
+  const merged = fixture({ rewrite: '## 原声文案\n1. 女孩（内心OS）：他是谁，找谁？\n' });
+  merged.nodes.find(node => node.id === 'rewrite').metadata.storyCheck = rewrite.check;
+  assert.throws(() => validateTextOutput(merged, 'rewrite'), error => /改写稿有 1 句台词，原片是 2 句/.test(error.problems[0]));
   // The light rewrite carries the tested writing rules after the limits; the bold rewrite has none yet.
   assert.match(rewrite.instruction, /拍进和原片相近的时长。\n\n写法要求（/);
   assert.match(rewrite.instruction, /10\. 一条一个事件/);
@@ -54,20 +47,6 @@ test('instructions carry the rewrite mode, dialogue limits, segment range and th
   assert.match(bold.instruction, /本次改写方式：激进改写/);
   assert.doesNotMatch(bold.instruction, /写法要求/);
   binding.controller.metadata.pluginData.redrawMode.rewriteMode = 'light';
-  const plan = storyPlan(doc, workflowBinding(doc), 'script', { videoMaxSeconds: 15 });
-  assert.match(plan.instruction, /每段 12—12 秒（所选视频模型最长 15 秒，扣除 3 秒收尾后每段最长 12 秒）/);
-  assert.match(plan.instruction, /上游原声文案共 2 句/);
-  // The script follows the source's own shots, and on-camera speakers open the segment in frame.
-  assert.match(plan.instruction, /画面照原片：上游的「## 原片镜头」和每句台词标的原片秒数是原片怎么拍的/);
-  assert.match(plan.instruction, /本段当面说话的人（内心OS、电话、旁白、画外除外）开场就要在关键帧里/);
-  assert.deepEqual(plan.check, { sourceSeconds: 8, minSegmentSeconds: 12, maxSegmentSeconds: 12 });
-  assert.match(plan.instruction, /总时长以 8 秒为目标/);
-  // Without a rewrite the original lines are kept verbatim and the film length follows them.
-  const verbatimDoc = configureStoryRewrite(doc, workflowBinding(doc), false);
-  const verbatim = storyPlan(verbatimDoc, workflowBinding(verbatimDoc), 'script', { videoMaxSeconds: 15 });
-  assert.match(verbatim.instruction, /本次不改写，原片台词逐字照用，总时长按台词需要来/);
-  assert.match(verbatim.instruction, /关键帧是本段第一秒的画面，只写镜头里看得见的人和物/);
-  assert.equal(verbatim.check.verbatimSource, true);
   assert.equal(repairInstruction('原要求', undefined), '原要求');
   const repaired = repairInstruction('原要求', { problems: ['总时长超了'], content: '旧稿正文' });
   assert.match(repaired, /^原要求\n\n上一稿没有通过程序检查，问题如下：\n- 总时长超了\n/);

@@ -17,7 +17,6 @@ export async function executeTextStage(runtime, step, state, directory, stage, i
     runtime.checkStopped();
     const result = await runtime.exclusive(() => call('collect'));
     if (result.status === 'delivered-unreviewed') {
-      await runtime.normalizeText?.(stage);
       const latest = await runtime.read(), current = workflowBinding(latest).stages[stage];
       try { validateTextOutput(latest, stage); }
       catch (error) {

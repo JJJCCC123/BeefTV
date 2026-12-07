@@ -84,3 +84,17 @@ test('a new round unlinks the earlier round\'s images from the plans and keeps t
   assert.deepEqual(doc.connections.map(edge => edge.id).sort(), ['hand-drawn', 'redraw-asset-output-prop']);
   assert.equal(syncAssetOutputLinks(doc).changed, false);
 });
+
+test('a person the extraction describes but no script segment shows gets no character image', async () => {
+  let doc = fixture();
+  doc.nodes[0].metadata.redrawWorkflow.steps.push({ stage: 'script', nodeId: 'script' });
+  doc.nodes.push({ id: 'script', type: 'text', metadata: { content: '## 第01段｜街头｜4秒\n**时间地点：** 白天，街头\n**出场：** 儿子圆圆、孙悟空形象\n**关键帧：** 街头。\n' } });
+  const runtime = { exclusive: serialExecutor(), read: async () => structuredClone(doc),
+    commitUnlocked: async (_, next) => { doc = { ...structuredClone(next), revision: doc.revision + 1 }; },
+    assetRules: { parseAssets: () => [{ name: '圆圆', aliases: ['儿子圆圆'] }, { name: '孙悟空', aliases: [] }, { name: '圆圆的父亲', aliases: ['爸'] }, { name: '送桃的路人', aliases: [] }],
+      planRules: node => node.metadata.composerContent, parseAuthoredPlan: () => null,
+      composeAssets: (_, assets) => assets.map(item => ({ ...item, prompt: item.name })) } };
+  const result = await assetExecutor(runtime, 'characterPlan', doc, workflowBinding(doc));
+  assert.equal(result.count, 2);
+  assert.deepEqual(doc.nodes.filter(node => node.metadata?.redrawAssetItem).map(node => node.metadata.redrawAssetItem.name), ['圆圆', '孙悟空']);
+});

@@ -46,7 +46,7 @@ export function checkDialogueFit(lines, sourceSeconds, rules = defaultSegmentRul
   return needed > limits.seconds ? [`台词 ${lines.length} 句、${dialogueChars(lines)} 字，按语速估算需要 ${needed} 秒，超过可用的 ${limits.seconds} 秒；请删并句子或缩短措辞（约 ${limits.lines} 句、${limits.chars} 字以内）`] : [];
 }
 
-export const splitNames = text => String(text || '').split(/[、，,/／;；和及与]/).map(name => name.replace(/[（(][^）)]*[）)]/g, '').trim()).filter(Boolean);
+export const splitNames = text => String(text || '').split(/[、，,/／;；和及与]/).map(name => name.replace(/[（(][^）)]*[）)]/g, '').trim()).filter(name => name && name !== '无');
 const spokenChars = text =>(text.match(/[\p{Script=Han}A-Za-z0-9]/gu) || []).length;
 const normalize = text => text.replace(/[\s\p{P}\p{S}]/gu, '');
 const field = (block, name) => block.match(new RegExp(`\\*\\*${name}[：:]\\*\\*\\s*(.+)`))?.[1]?.trim() || '';

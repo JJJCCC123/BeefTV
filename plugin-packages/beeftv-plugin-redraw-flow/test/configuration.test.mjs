@@ -74,9 +74,10 @@ test('real configuration executor uses the public revision-checked commit contra
     assert(!calls.includes('canvas.document.patch'));
     Object.assign(doc.nodes.find(n=>n.id==='rewrite').metadata,{content:'## 原声文案\n1. 小诺（内心OS）：他是谁？\n',taskOutcome:{phase:'ready'}});
     const script=doc.nodes.find(n=>n.id==='script');
-    Object.assign(script.metadata,{content:'只有一段说明，没有分段',taskOutcome:{phase:'ready',regenerate:'allowed'},storyCheck:{sourceSeconds:4}});
+    // A script counts only once the program has built it for the current film.
+    Object.assign(script.metadata,{content:'## 第01段｜客厅｜4秒',taskOutcome:{phase:'ready',regenerate:'allowed'}});
     assert.equal(await runtime.delivered(await runtime.read(),'script'),false);
-    script.metadata.content='## 第01段｜开门｜4秒\n**时间地点：** 傍晚，客厅\n**出场：** 小诺\n**关键帧：** 小诺推门。\n\n| 秒 | 画面 | 台词 | 表情 · 语气 · 内心 |\n|---|---|---|---|\n| 0—2 | 小诺推门 | **小诺（内心OS）：** 他是谁？ | 眉头一紧 |\n| 2—4 | 小诺停住 | — | 屏住呼吸 |\n';
+    script.metadata.redrawScript={};
     assert.equal(await runtime.delivered(await runtime.read(),'script'),true);
     await runtime.close();
   }finally{assert.equal(dirname(resolve(root)),resolve(tmpdir()));await rm(root,{recursive:true,force:true});}

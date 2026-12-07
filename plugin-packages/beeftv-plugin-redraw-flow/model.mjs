@@ -56,7 +56,7 @@ const resultFields = new Set(['content', 'previewContent', 'storageKey', 'taskId
   'redrawAssetHandoff', 'redrawMatchingAssets', 'redrawOutput', 'redrawAssetItem', 'pluginData',
   'assetId', 'resultOrigin', 'mimeType', 'width', 'height', 'durationMs', 'appH3Receipt', 'redrawSourceTaskId', 'redrawRunId', 'redrawTemplateApplied', 'redrawVideoReview',
   // Program-written execution intent; its real inputs (source, settings) are part of the stage basis instead.
-  'generationInstruction', 'storyCheck', 'redrawSegmentHandoff', 'redrawSegment', 'videoSegmentPlan']);
+  'generationInstruction', 'storyCheck', 'redrawScript', 'redrawSegmentHandoff', 'redrawSegment', 'videoSegmentPlan']);
 export function nodeConfiguration(node) {
   const config = Object.fromEntries(Object.entries(node?.metadata || {}).filter(([key]) => !resultFields.has(key) && !/^task[A-Z]|^generationSubmission|^generationError/.test(key)));
   const pluginData = Object.fromEntries(Object.entries(node?.metadata?.pluginData || {}).filter(([key]) => !['redrawMode','redrawRun','redrawDelivery'].includes(key)));
@@ -119,6 +119,8 @@ export function stageState(canvas, stage, run) {
   if (m.status === 'loading' || ['running', 'queued', 'pending'].includes(m.taskStatus)) return { status: 'running' };
   if (m.status === 'error' || m.taskOutcome?.phase === 'failed') return { status: 'failed', detail: m.error || m.taskError };
   if (images) return images;
+  // The segmented script is built by the program from the shot table; it belongs to one source film.
+  if (stage === 'script') return { status: m.content && m.redrawScript && m.redrawScript.executionId === binding.controller.metadata.redrawWorkflow.executionId ? 'succeeded' : 'pending' };
   if (stage === 'recognition') return { status: m.shotAnalysisInput?.complete && m.shotAnalysisState?.stage === 'completed' ? 'succeeded' : 'pending' };
   if (progress?.status === 'succeeded') return progress;
   if (m.content && m.taskOutcome?.phase === 'ready') return { status: 'succeeded' };

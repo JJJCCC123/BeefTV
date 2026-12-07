@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { inputsOf } from './model.mjs';
 import { flowFault } from './faults.mjs';
 import { rewriteMode, rewriteModes, storyInputStage } from './story-routing.mjs';
-import { checkDialogueFit, checkSegments, dialogueChars, dialogueLimits, parseSegments, resolveSegmentLength,
-  segmentDialogue, segmentLengthPresets, splitNames, transcriptDialogue, transcriptLines } from './segment-script.mjs';
+import { checkDialogueFit, dialogueChars, dialogueLimits, parseSegments, segmentLengthPresets, splitNames, transcriptLines } from './segment-script.mjs';
 import { checkDirection, checkKeyframes, parseDirection } from './director.mjs';
 
-export const storyStages = ['rewrite', 'script', 'keyframePrompts', 'director'];
+// The segmented script is not here: the program builds it from the shot table (shot-script.mjs).
+export const storyStages = ['rewrite', 'keyframePrompts', 'director'];
 // Text steps that write one plan per segment of this round, checked against the script.
 const segmentPlans = { keyframePrompts: checkKeyframes, director: checkDirection };
 const recognitionOf = binding => binding.stages.recognition || binding.controller;
@@ -24,40 +24,20 @@ export function sourceSeconds(doc, binding) {
 }
 
 // Everything the program decides for this step; the node's authored prompt stays untouched.
-export function storyPlan(doc, binding, stage, { videoMaxSeconds } = {}) {
+export function storyPlan(doc, binding, stage) {
   if (segmentPlans[stage]) return segmentPlan(binding, stage);
-  const seconds = sourceSeconds(doc, binding), settings = binding.settings || {};
   if (stage === 'rewrite') {
+    const seconds = sourceSeconds(doc, binding);
     const source = transcriptLines(recognitionOf(binding).metadata?.content || '');
     const limits = dialogueLimits(seconds), mode = rewriteMode(binding.controller);
-    return { check: { sourceSeconds: seconds },
+    // The script puts every line back on the source shot it was said in, so the rewrite may only reword.
+    return { check: { sourceSeconds: seconds, lines: source.length },
       instruction: `本次改写方式：${rewriteModes[mode]}。原片时长 ${seconds} 秒，原声 ${source.length} 句、${dialogueChars(source)} 字。`
-        + `改写稿全部台词（含内心OS、电话、画外）不超过 ${limits.lines} 句、${limits.chars} 字，按每秒约 4 字的语速才能拍进和原片相近的时长。`
-        + (rewriteRules[mode] ? `\n\n${rewriteRules[mode]}` : '') };
+        + `改写稿全部台词（含内心OS、电话、画外）不超过 ${limits.chars} 字，按每秒约 4 字的语速才能拍进和原片相近的时长。`
+        + (rewriteRules[mode] ? `\n\n${rewriteRules[mode]}` : '')
+        + `\n\n分段剧本按原片镜头排，每句台词放回原片里说它的那个镜头：改写稿的「## 原声文案」必须还是 ${source.length} 句，和原片一句对一句，顺序、说话人和类别不变，只改措辞，不增、不删、不合并、不拆分。与上面的要求冲突时以这一条为准。` };
   }
-  const length = resolveSegmentLength(settings.segmentLength, videoMaxSeconds);
-  const upstream = transcriptLines(storyUpstream(binding)?.metadata?.content || '');
-  const low = (seconds * 0.8).toFixed(1), high = (seconds * 1.2).toFixed(1);
-  // Without a rewrite the original lines are used verbatim; at the video model's speaking rate they take
-  // what they take, so only the rewrite can hold the film near the source length.
-  const verbatim = storyInputStage(binding.controller, binding.stages) !== 'rewrite';
-  return { check: { sourceSeconds: seconds, minSegmentSeconds: length.min, maxSegmentSeconds: length.max, ...(verbatim ? { verbatimSource: true } : {}) },
-    instruction: (verbatim ? `原片时长 ${seconds} 秒。本次不改写，原片台词逐字照用，总时长按台词需要来，不受原片时长限制；`
-      : `原片时长 ${seconds} 秒。分段剧本总时长以 ${seconds} 秒为目标，不超过 ${high} 秒、不少于 ${low} 秒；`)
-      + `每段 ${length.min}—${length.max} 秒${length.note ? `（${length.note}）` : ''}；台词每秒不超过 4 个字。`
-      + `上游原声文案共 ${upstream.length} 句，全部逐字使用、顺序不变；一句台词长到一段放不下时，在句号、问号、感叹号处拆成几行，可以分在相邻两段。`
-      // V7: the director takes the acting and the inner thought from this cell, so it must be there to take.
-      + '「表情 · 语气 · 内心」栏：说台词的行和人物有反应的行，写完看得见的表情和听得见的语气后，接一句此刻的内心（在想什么、怕什么），'
-      + '例如「眉头拧紧，嗓门拔高……怕一年的收成打了水漂」；只有动作声、环境声的行写清声音即可。'
-      + '视频模型会把描述里与台词相同的字念出来：时间地点、关键帧、画面、表情、段尾里不出现同段任何一句台词里连续三个字（人名除外），也不用引号。'
-      // V7 wrote the script from the source's own shots; recognition lists them with times when it has them.
-      // A model read "the segment the source time falls in" as one segment per source shot.
-      + '画面照原片：上游的「## 原片镜头」和每句台词标的原片秒数是原片怎么拍的，只用来安排每一行的画面：人物入画、开门、进门、离开这类动作，写在原片里它前后说的那句台词旁边的那一行，原片里没有的动作镜头不加。'
-      + '分段仍按「怎么分段」：同一地点、同一时间连续的戏放进同一段，不按原片镜头一镜一段。'
-      // The keyframe image paints every person the frame names, and a video model cannot open onto a space the
-      // first frame never showed: someone behind a shut door ends up standing in the room.
-      + '关键帧是本段第一秒的画面，只写镜头里看得见的人和物；本段当面说话的人（内心OS、电话、旁白、画外除外）开场就要在关键帧里，用出场名单里的称呼写明。'
-      + '要隔着门出场的人，让门在上一段结尾打开，这一段从人已经在画面里开始；关着的门外、画外、电话那头的人不写进关键帧。' };
+  throw flowFault('step-input', '这一步不由模型写：' + stage);
 }
 
 const label = index => `第${String(index).padStart(2, '0')}段`;
@@ -131,13 +111,9 @@ export function storyProblems(doc, binding, stage) {
     return segmentPlans[stage](parseDirection(text), parseSegments(binding.stages.script?.metadata?.content || ''), check.segments);
   }
   if (!check?.sourceSeconds) return ['缺少本次执行要求，请重新执行本步'];
-  if (stage === 'rewrite') return checkDialogueFit(transcriptLines(text), check.sourceSeconds);
-  const segments = parseSegments(text);
-  const { problems } = checkSegments(segments, check);
-  if (segmentDialogue(segments) !== transcriptDialogue(transcriptLines(storyUpstream(binding)?.metadata?.content || ''))) {
-    problems.push('台词与上游原声文案不一致（增删、换字或顺序变化）');
-  }
-  return problems;
+  const lines = transcriptLines(text);
+  return [...(check.lines && lines.length && lines.length !== check.lines ? [`改写稿有 ${lines.length} 句台词，原片是 ${check.lines} 句；必须一句对一句，只改措辞`] : []),
+    ...checkDialogueFit(lines, check.sourceSeconds)];
 }
 
 export function segmentLengthLabel(setting) {

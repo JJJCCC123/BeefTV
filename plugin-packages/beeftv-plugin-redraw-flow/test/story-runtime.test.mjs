@@ -9,16 +9,13 @@ import { createRuntime } from '../runtime.mjs';
 import { retryOperation } from '../retry.mjs';
 import { invalidRecordFile } from '../runtime-story.mjs';
 
-const recognition = '## 原声文案\n1. 女孩（内心OS）：他是谁？\n2. 女孩（现场对白）：叔叔，你找谁？\n\n## 故事事实\n1. 女孩推门。\n';
-const table = rows => '## 第01段｜开门｜20秒\n**时间地点：** 傍晚，客厅\n**出场：** 女孩\n**关键帧：** 女孩推门。\n\n'
-  + '| 秒 | 画面 | 台词 | 表情 · 语气 · 内心 |\n|---|---|---|---|\n' + rows.join('\n') + '\n';
-// The first draft drops a line; the repaired draft is complete but keeps the model's padded seconds.
-const drafts = [
-  table(['| 0—10 | 女孩推门 | **女孩（内心OS）：** 他是谁？ | 眉头一紧 |']),
-  table(['| 0—10 | 女孩推门 | **女孩（内心OS）：** 他是谁？ | 眉头一紧 |', '| 10—20 | 女孩停住 | **女孩：** 叔叔，你找谁？ | 声音发细 |']),
-];
+const recognition = '## 人物\n- 女孩：十岁，双马尾\n\n## 原声文案\n1. 女孩（内心OS）：他是谁？\n   [原片 0.5—1.5 秒]\n2. 女孩（现场对白）：叔叔，你找谁？\n   [原片 2.5—4 秒]\n\n'
+  + '## 原片镜头\n1. 0—2 秒｜傍晚，客厅｜入画 女孩：【中景】女孩推门。\n2. 2—4.5 秒｜傍晚，客厅｜入画 女孩：【近景】女孩停住。\n\n## 故事事实\n1. 女孩推门。\n';
+const polished = lines => '## 原声文案\n' + lines.map((line, i) => `${i + 1}. 女孩（现场对白）：${line}`).join('\n') + '\n';
+// The first draft is far too long for the film; the repaired draft fits.
+const drafts = [polished(['这个站在我家门口的陌生男人他到底是谁啊', '叔叔你站在我家门口到底是要找哪一位']), polished(['他是谁呀？', '叔叔，你找哪位？'])];
 
-test('the segmented script gets its instruction before submission, a failed check is repaired with feedback, and seconds are retimed', { timeout: 5000 }, async () => {
+test('a rewrite that fails its check is repaired with feedback, and the script is then built by the program without a model', { timeout: 5000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'redraw-story-runtime-'));
   try {
     const skill = join(root, 'skill'), analysis = join(root, 'analysis');
@@ -33,9 +30,10 @@ test('the segmented script gets its instruction before submission, a failed chec
     let doc = { id: 'canvas', revision: 1, nodes: [
       { id: 'source', type: 'video', metadata: { storageKey: 'resource:s' } },
       { id: 'recognition', type: 'text', metadata: { content: recognition, shotAnalysisInput: { durationSeconds: 4.5 },
-        pluginData: { redrawMode: { rewriteEnabled: false } }, redrawWorkflow: { executionId: 'round', steps: [{ stage: 'script', nodeId: 'script' }] } } },
-      { id: 'script', type: 'text', metadata: { model: 'chosen', prompt: '分段剧本规则', composerContent: '分段剧本规则', taskId: 'task-0' } },
-    ], connections: [{ fromNodeId: 'source', toNodeId: 'recognition' }, { fromNodeId: 'recognition', toNodeId: 'script' }] };
+        redrawWorkflow: { executionId: 'round', steps: [{ stage: 'rewrite', nodeId: 'rewrite' }, { stage: 'script', nodeId: 'script' }] } } },
+      { id: 'rewrite', type: 'text', metadata: { model: 'chosen', prompt: '改写规则', composerContent: '改写规则', taskId: 'task-0' } },
+      { id: 'script', type: 'text', metadata: {} },
+    ], connections: [{ fromNodeId: 'source', toNodeId: 'recognition' }, { fromNodeId: 'recognition', toNodeId: 'rewrite' }, { fromNodeId: 'rewrite', toNodeId: 'script' }] };
     const instructions = [];
     let receipt, submissions = 0;
     const client = { call: async (tool, args) => {
@@ -47,7 +45,7 @@ test('the segmented script gets its instruction before submission, a failed chec
       }
       assert.equal(tool, 'test.step');
       if (args.op === 'bind') return {};
-      const node = doc.nodes.find(item => item.id === 'script');
+      const node = doc.nodes.find(item => item.id === 'rewrite');
       if (args.op === 'prepare') {
         // A rejected receipt is archived by renaming its file; only then is a new proposal prepared.
         if (!receipt || !existsSync(receipt.receiptFile)) {
@@ -73,31 +71,30 @@ test('the segmented script gets its instruction before submission, a failed chec
     const runtime = await createRuntime({ dataDir: root, request: { canvasId: 'canvas' }, skills: { 'manju-hit-redraw': skill, 'ability-shot-analysis': analysis } }, client);
     // A draft rejected under the rules before this change is on record for the current task: it is not repaired.
     const state = await import(pathToFileURL(join(skill, 'scripts', 'canvas-state.mjs')).href);
-    await state.atomicJSON(invalidRecordFile(runtime.task.directory, 'script', 'script-round'), { taskId: 'task-0', basis: 'rules-before', problems: ['旧规则下的问题'], content: '旧规则下的稿子' });
-    await retryOperation(attempt => runtime.execute('script', { receiptId: 'script-round', basis: 'rules-now', attempt }), { delay: async () => {} });
+    await state.atomicJSON(invalidRecordFile(runtime.task.directory, 'rewrite', 'rewrite-round'), { taskId: 'task-0', basis: 'rules-before', problems: ['旧规则下的问题'], content: '旧规则下的稿子' });
+    await retryOperation(attempt => runtime.execute('rewrite', { receiptId: 'rewrite-round', basis: 'rules-now', attempt }), { delay: async () => {} });
     assert.equal(submissions, 2);
-    assert.match(instructions[0], /^原片时长 4.5 秒。.*每段 10—15 秒/);
+    assert.match(instructions[0], /^本次改写方式：.*原片时长 4.5 秒，原声 2 句/);
     assert.doesNotMatch(instructions[0], /上一稿/);
-    // The director splits the acting cell later, so the script is asked to put the inner thought in it.
-    assert.match(instructions[0], /「表情 · 语气 · 内心」栏：.*接一句此刻的内心/);
-    assert.match(instructions[1], /上一稿没有通过程序检查，问题如下：\n/);
-    assert.match(instructions[1], /\n- 台词与上游原声文案不一致/);
-    // Rewrite is off: the original lines are verbatim, so the film length follows them and is not sent back.
-    assert.doesNotMatch(instructions[1], /\n- 总时长/);
-    assert.match(instructions[0], /本次不改写，原片台词逐字照用/);
-    assert.match(instructions[1], /【上一稿】\n## 第01段｜开门/);
+    assert.match(instructions[1], /上一稿没有通过程序检查，问题如下：\n- 台词 2 句/);
+    assert.match(instructions[1], /【上一稿】\n## 原声文案\n1\. 女孩（现场对白）：这个站在我家门口/);
+    const rewrite = doc.nodes.find(item => item.id === 'rewrite');
+    assert.equal(rewrite.metadata.content, drafts[1]);
+    assert.deepEqual(rewrite.metadata.storyCheck, { sourceSeconds: 4.5, lines: 2 });
+    assert.equal(rewrite.metadata.composerContent, '改写规则');
+    // The script costs no request: the source's two shots carry the two polished lines, each at its own seconds.
+    assert.equal(await runtime.delivered(doc, 'script'), false);
+    await runtime.execute('script', {});
+    assert.equal(submissions, 2);
     const script = doc.nodes.find(item => item.id === 'script');
-    assert.match(script.metadata.content, /^## 第01段｜开门｜3秒$/m);
-    assert.match(script.metadata.content, /\| 0—1\.5 \| 女孩推门/);
-    assert.match(script.metadata.content, /\| 1\.5—3 \| 女孩停住/);
-    assert.deepEqual(script.metadata.storyCheck, { sourceSeconds: 4.5, minSegmentSeconds: 10, maxSegmentSeconds: 15, verbatimSource: true });
-    assert.equal(script.metadata.composerContent, '分段剧本规则');
-    // The program's request is part of what the step must produce: a change only the request sees re-runs the step,
-    // even though the node and its inputs are unchanged.
+    assert.match(script.metadata.content, /^## 第01段｜客厅｜4\.5秒\n\*\*时间地点：\*\* 傍晚，客厅\n\*\*出场：\*\* 女孩\n\*\*关键帧：\*\* 【中景】女孩推门。$/m);
+    assert.match(script.metadata.content, /\| 0—2 \| 【中景】女孩推门。 \| \*\*女孩（现场对白）：\*\* 他是谁呀？ \| — \|\n\| 2—4\.5 \| 【近景】女孩停住。 \| \*\*女孩（现场对白）：\*\* 叔叔，你找哪位？ \| — \|/);
+    assert.equal(await runtime.delivered(doc, 'script'), true);
+    // The segment length setting decides the grouping, so changing it re-runs the step.
     const basis = await runtime.basis(doc, script, 'script');
     assert.equal(await runtime.basis(structuredClone(doc), script, 'script'), basis);
     const longer = structuredClone(doc);
-    longer.nodes.find(item => item.id === 'recognition').metadata.shotAnalysisInput.durationSeconds = 9;
+    longer.nodes.find(item => item.id === 'recognition').metadata.pluginData = { redrawMode: { segmentLength: { preset: 'perCall' } } };
     assert.notEqual(await runtime.basis(longer, script, 'script'), basis);
     await runtime.close();
   } finally { assert.equal(dirname(resolve(root)), resolve(tmpdir())); await rm(root, { recursive: true, force: true }); }

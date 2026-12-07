@@ -1,17 +1,15 @@
-import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { inputsOf, workflowBinding } from './model.mjs';
 import { resourceFile } from './resource-media.mjs';
 import { flowFault } from './faults.mjs';
-import { resolveModel } from './assets/shot-analysis/scripts/audio-recognition.mjs';
+import { resolveModel, audioRoute, asrPayload } from './assets/shot-analysis/scripts/audio-recognition.mjs';
+import { planPieces, pieceInstruction, pieceRules, pieceProblems, adoptSpeakers, mergePieces, parseTranscript, transcriptText } from './shot-table.mjs';
+import { sourceMedia } from './recognition-media.mjs';
 
-const exec = promisify(execFile);
+export { parseTranscript, transcriptText };
 const requestTimeoutMs = 300000;
-// Inline base64 video above this size is re-encoded spatially; audio and timeline stay intact.
-const inlineVideoLimit = 30 * 1024 * 1024;
 
 export const recognitionNode = binding => binding.stages.recognition || binding.controller;
 const ruleText = node => (node?.metadata?.composerContent ?? node?.metadata?.prompt ?? '').trim();
@@ -22,9 +20,11 @@ export const timelineInstruction = '另外按原片时间记录，供分段剧�
   + 'utterances 的每一条都加 "start"、"end" 两个数字字段：这句在原片里开口和说完的秒数，一位小数，'
   + '例如 {"id":"u1","speakerId":"s1","kind":"现场对白","text":"叔叔，你找谁？","start":8.2,"end":9.6,"basis":"…","uncertainty":""}。'
   + '另返回 "shots"：[{"start":秒,"end":秒,"picture":"这个镜头里看得见谁、各在哪里、按先后做了什么动作（开门、进门、转身、拿起或放下什么）"}]，按原片切镜逐个记录，从 0 秒连续到片尾。'
-  + 'text 照原话加标点：句末用。？！，句中只在真的停顿处加逗号，一口气连着说的地方不加；同一个人连着说的一段话记成一条，不按停顿拆成几条。';
+  + 'text 照原话加标点：句末用。？！，句中只在真的停顿处加逗号，一口气连着说的地方不加；同一个人连着说的一段话记成一条，不按停顿拆成几条。'
+  + pieceRules;
 
-// Whole-video recognition: one request returns dialogue copy and story facts.
+// The film is read in pieces cut at measured shot changes: a model asked for a whole film drifts on the clock after
+// about a minute. A speech model hears the same audio, and a line only counts when both agree.
 export async function recognizeDirect(runtime, doc, binding, intent = {}) {
   const node = recognitionNode(binding);
   const sources = inputsOf(doc, node).filter(n => n.type === 'video');
@@ -36,68 +36,122 @@ export async function recognizeDirect(runtime, doc, binding, intent = {}) {
   if (!modelKey?.includes('::')) throw flowFault('recognition-model', '请为原片识别选择一个已配置的音画模型');
   const sourcePath = await resourceFile(runtime, sources[0]);
   const sourceHash = createHash('sha256').update(await readFile(sourcePath)).digest('hex');
-  const executionId = createHash('sha256').update(JSON.stringify({ version: 'direct', request: timelineInstruction, sourceHash, prompt, modelKey })).digest('hex');
+  const executionId = createHash('sha256').update(JSON.stringify({ version: 'pieces', request: timelineInstruction, sourceHash, prompt, modelKey })).digest('hex');
   const dir = join(runtime.task.directory, 'recognition', executionId.slice(0, 24));
   await mkdir(dir, { recursive: true });
-  const result = await recognizeOnce(runtime, { dir, sourcePath, prompt, modelKey, retry: intent.attempt > 1 });
+  const channel = await recognitionChannel(runtime, modelKey);
+  const media = runtime.recognitionMedia || sourceMedia, retry = intent.attempt > 1;
+  const { duration, cuts } = await media.measureSource(runtime.config, sourcePath, dir, runtime.signal);
+  const job = { runtime, media, dir, sourcePath, retry };
+  const heard = await hearSource(job, duration);
+  const parts = [], cast = [], places = [];
+  for (const piece of planPieces(cuts, duration)) {
+    runtime.checkStopped?.();
+    const value = await readPiece(job, channel, { piece, cuts, cast, places, prompt });
+    adoptSpeakers(cast, value);
+    for (const shot of value.shots || []) if (typeof shot.place === 'string' && shot.place.trim() && !places.includes(shot.place.trim())) places.push(shot.place.trim());
+    parts.push({ piece, value });
+  }
+  const result = mergePieces(parts, { cuts, heard });
+  if (!result.utterances.length) throw flowFault('recognition-failed', '识别结果没有任何原声');
+  await saveJSON(join(dir, 'result.json'), result);
   runtime.checkStopped?.();
-  const durationSeconds = await probeDuration(runtime.config, sourcePath);
-  return publishDirectRecognition(runtime, doc, binding, { executionId, sourceResourceId, sourceNodeId: sources[0].id, result, durationSeconds });
+  return publishDirectRecognition(runtime, doc, binding, { executionId, sourceResourceId, sourceNodeId: sources[0].id, result, durationSeconds: Number(duration.toFixed(2)) });
 }
 
-async function recognizeOnce(runtime, { dir, sourcePath, prompt, modelKey, retry }) {
-  const receiptFile = join(dir, 'request.json'), resultFile = join(dir, 'result.json');
+// One piece, asked once; asked a second time only when the reply cannot be used as it stands.
+async function readPiece(job, channel, { piece, cuts, cast, places, prompt }) {
+  const text = prompt + '\n\n' + timelineInstruction + '\n' + pieceInstruction(piece, cuts, cast, places);
+  const ask = (name, request) => paidReply(job, name, { usable: raw => Boolean(pieceValue(raw).value), send: async mark => {
+    const clip = await job.media.pieceClip(job.runtime.config, job.sourcePath, job.dir, piece, job.runtime.signal);
+    const video = (await readFile(clip)).toString('base64');
+    await mark();
+    return post(job.runtime, channel, { model: channel.model, stream: false, max_tokens: 18000, thinking: { type: 'disabled' }, response_format: { type: 'json_object' },
+      messages: [{ role: 'user', content: [{ type: 'text', text: request },
+        { type: 'video_url', video_url: { url: 'data:video/mp4;base64,' + video } }] }] });
+  } });
+  const first = pieceValue(await ask(`piece-${piece.index}`, text));
+  if (first.blocked) throw Object.assign(flowFault('recognition-failed', first.error), { retryable: false });
+  const problems = first.value ? pieceProblems(first.value, piece, cuts) : [first.error];
+  if (!problems.length) return first.value;
+  const second = pieceValue(await ask(`piece-${piece.index}-again`, text + '\n上一次返回有这些问题，请改正后重新返回完整 JSON：' + problems.join('；')));
+  if (second.blocked) throw Object.assign(flowFault('recognition-failed', second.error), { retryable: false });
+  const value = second.value || first.value;
+  if (!value) throw flowFault('recognition-failed', `第 ${piece.index} 段：${second.error}`);
+  return value;
+}
+
+function pieceValue(raw) {
+  let choice;
+  try { choice = JSON.parse(raw).choices?.[0]; } catch { return { error: '识别模型响应不是 JSON' }; }
+  if (choice?.finish_reason === 'content_filter') return { blocked: true, error: '识别模型拦截了这段视频（内容过滤），请换用其他音画模型' };
+  if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') return { error: '识别模型没有返回完整结果' };
+  try { return { value: parseTranscript(choice.message.content, { allowSilent: true }) }; } catch (error) { return { error: error.message }; }
+}
+
+// The speech model's text for each audio span, or null when no speech model is configured.
+async function hearSource(job, duration) {
+  const { runtime } = job;
+  let route, provider, model;
+  try {
+    route = audioRoute(runtime.config);
+    ({ provider, model } = resolveModel(JSON.parse(await readFile(runtime.config.providerSettings, 'utf8')), route.modelKey));
+  } catch { return null; }
+  const text = raw => { try { const content = JSON.parse(raw).choices?.[0]?.message?.content; return typeof content === 'string' ? content : null; } catch { return null; } };
+  const spans = await job.media.audioSpans(runtime.config, job.sourcePath, duration, runtime.signal);
+  return Promise.all(spans.map(async span => {
+    const raw = await paidReply(job, `audio-${span.index}`, { usable: raw => text(raw) != null, send: async mark => {
+      const clip = await job.media.audioClip(runtime.config, job.sourcePath, job.dir, span, runtime.signal);
+      const audio = (await readFile(clip)).toString('base64');
+      await mark();
+      return post(runtime, { baseUrl: provider.apiUrl, apiKey: provider.apiKey }, asrPayload({ audioRecognition: route, model },
+        [{ type: 'input_audio', input_audio: { data: 'data:audio/wav;base64,' + audio } }]));
+    } });
+    if (text(raw) == null) throw flowFault('recognition-failed', '语音模型没有返回听写结果，请重试本步');
+    return { start: span.start, end: span.end, text: text(raw) };
+  }));
+}
+
+async function post(runtime, channel, body) {
+  const response = await fetch(channel.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + channel.apiKey },
+    body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), ...(runtime.signal ? [runtime.signal] : [])]),
+  });
+  return { ok: response.ok, status: response.status, raw: (await response.text()).replaceAll(channel.apiKey, '[REDACTED]').replaceAll(channel.baseUrl, '[UPSTREAM]') };
+}
+
+// Every paid request keeps its own receipt. A reply already on disk is never paid for twice; a request whose
+// outcome is unknown is never sent again on its own.
+async function paidReply(job, name, { usable, send }) {
+  const receiptFile = join(job.dir, name + '.request.json'), replyFile = join(job.dir, name + '.response.json');
   const previous = await readJSON(receiptFile);
   if (previous?.state === 'received') {
-    const saved = await readJSON(resultFile);
-    if (saved) return saved;
+    const saved = await readFile(replyFile, 'utf8');
+    if (usable(saved) || !job.retry) return saved;
   }
   if (previous?.state === 'submitted') {
     throw Object.assign(flowFault('recognition-uncertain', '上次原片识别请求已发出但结果不明，为避免重复计费未自动重提；原请求记录已保留。'), { retryable: false });
   }
-  if (previous?.state === 'failed') {
-    // A parser fix must not cost another paid request for an already returned reply.
-    const saved = await readFile(join(dir, 'response.json'), 'utf8').catch(e => { if (e.code === 'ENOENT') return null; throw e; });
-    const reparsed = saved && transcriptFromReply(saved);
-    if (reparsed?.transcript) {
-      await saveJSON(resultFile, reparsed.transcript);
-      await saveJSON(receiptFile, { ...previous, state: 'received', error: undefined, reparsedAt: new Date().toISOString() });
-      return reparsed.transcript;
-    }
-  }
-  if (previous && !retry) throw flowFault('recognition-failed', previous.error || '上次原片识别未成功，请重试本步');
-  const channel = await recognitionChannel(runtime, modelKey);
-  const mediaPath = await transmissionCopy(runtime.config, sourcePath, dir);
-  const media = await readFile(mediaPath);
-  const body = { model: channel.model, stream: false, max_tokens: 18000, thinking: { type: 'disabled' }, response_format: { type: 'json_object' },
-    messages: [{ role: 'user', content: [{ type: 'text', text: prompt + '\n\n' + timelineInstruction },
-      { type: 'video_url', video_url: { url: 'data:video/mp4;base64,' + media.toString('base64') } }] }] };
-  const record = { state: 'submitted', modelKey, startedAt: new Date().toISOString(), mediaBytes: media.length };
-  await saveJSON(receiptFile, record);
-  let raw;
+  if (previous?.state === 'failed' && !job.retry) throw flowFault('recognition-failed', previous.error || '上次原片识别未成功，请重试本步');
+  const record = { state: 'submitted', startedAt: new Date().toISOString() };
+  let reply, sent = false;
   try {
-    const response = await fetch(channel.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + channel.apiKey },
-      body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), ...(runtime.signal ? [runtime.signal] : [])]),
-    });
-    raw = await response.text();
-    await writeFile(join(dir, 'response.json'), raw.replaceAll(channel.apiKey, '[REDACTED]').replaceAll(channel.baseUrl, '[UPSTREAM]'));
-    if (!response.ok) return fail(`识别模型返回 HTTP ${response.status}，原响应已保存`);
+    // Cutting the media comes first; the receipt is written only when the request is about to leave.
+    reply = await send(async () => { await saveJSON(receiptFile, record); sent = true; });
   } catch (error) {
-    // The request may have reached the upstream; keep the receipt as unknown.
-    runtime.checkStopped?.();
+    job.runtime.checkStopped?.();
+    if (error.flowCode) throw error;
+    if (!sent) throw Object.assign(flowFault('recognition-failed', '原片识别在本地准备素材时失败，尚未发出请求，请重试本步'), { cause: error });
     throw Object.assign(flowFault('recognition-uncertain', '原片识别请求中断，结果不明，未自动重提；原请求记录已保留。'), { retryable: false, cause: error });
   }
-  const { transcript, error, retryable } = transcriptFromReply(raw);
-  if (!transcript) return fail(error, retryable);
-  await saveJSON(resultFile, transcript);
-  await saveJSON(receiptFile, { ...record, state: 'received', finishedAt: new Date().toISOString() });
-  return transcript;
-
-  async function fail(message, retryable = true) {
-    await saveJSON(receiptFile, { ...record, state: 'failed', error: message, finishedAt: new Date().toISOString() });
-    throw Object.assign(flowFault('recognition-failed', message), retryable ? {} : { retryable: false });
+  await writeFile(replyFile, reply.raw);
+  if (!reply.ok) {
+    const error = `识别模型返回 HTTP ${reply.status}，原响应已保存`;
+    await saveJSON(receiptFile, { ...record, state: 'failed', error, finishedAt: new Date().toISOString() });
+    throw flowFault('recognition-failed', error);
   }
+  await saveJSON(receiptFile, { ...record, state: 'received', finishedAt: new Date().toISOString() });
+  return reply.raw;
 }
 
 // The workspace config says whether the channel is enabled; its key is redacted for plugins,
@@ -116,70 +170,6 @@ async function recognitionChannel(runtime, modelKey) {
     const { provider } = resolveModel(settings, modelKey);
     return { baseUrl: provider.apiUrl, apiKey: provider.apiKey, model };
   } catch { throw flowFault('recognition-model', '所选原片识别模型缺少本机连接地址或密钥，请检查模型渠道'); }
-}
-
-function transcriptFromReply(raw) {
-  let choice;
-  try { choice = JSON.parse(raw).choices?.[0]; } catch { return { error: '识别模型响应不是 JSON' }; }
-  if (choice?.finish_reason === 'content_filter') return { error: '识别模型拦截了这段视频（内容过滤），请换用其他音画模型', retryable: false };
-  if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') return { error: '识别模型没有返回完整结果' };
-  try { return { transcript: parseTranscript(choice.message.content) }; } catch (error) { return { error: error.message }; }
-}
-
-export function parseTranscript(content) {
-  let value;
-  try { value = JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
-  catch { throw new Error('识别结果不是完整 JSON'); }
-  if (value?.access?.video !== true || value?.access?.audio !== true) throw new Error('识别模型没有同时读取画面和声音');
-  if (!Array.isArray(value.speakers) || !Array.isArray(value.utterances) || !Array.isArray(value.events)) throw new Error('识别结果缺少人物、原声或事件');
-  if (!value.utterances.length) throw new Error('识别结果没有任何原声');
-  const speakers = new Map(), utterances = new Set();
-  for (const s of value.speakers) {
-    if (!s?.id || speakers.has(s.id) || typeof s.label !== 'string' || !s.label.trim()) throw new Error('识别结果的人物列表无效');
-    speakers.set(s.id, s.label.trim());
-  }
-  for (const u of value.utterances) {
-    if (['null', ''].includes(u?.speakerId)) u.speakerId = null;
-    if (!u?.id || utterances.has(u.id) || typeof u.text !== 'string' || !u.text.trim()
-      || (u.speakerId != null && !speakers.has(u.speakerId))) throw new Error('识别结果的原声条目无效');
-    utterances.add(u.id);
-  }
-  // Source times and shots are asked for by the program; a reply without them still carries the dialogue.
-  for (const u of value.utterances) {
-    if (u.start == null && u.end == null) continue;
-    const [start, end] = [u.start, u.end].map(Number);
-    if (!(start >= 0 && end >= start)) throw new Error('识别结果的原声时间无效');
-    Object.assign(u, { start, end });
-  }
-  if (value.shots != null) {
-    if (!Array.isArray(value.shots)) throw new Error('识别结果的原片镜头无效');
-    for (const shot of value.shots) {
-      const [start, end] = [shot?.start, shot?.end].map(Number);
-      if (!(start >= 0 && end > start) || typeof shot.picture !== 'string' || !shot.picture.trim()) throw new Error('识别结果的原片镜头无效');
-      Object.assign(shot, { start, end });
-    }
-  }
-  for (const e of value.events) {
-    if (typeof e?.description !== 'string' || !e.description.trim() || !Array.isArray(e.utteranceIds)
-      || e.utteranceIds.some(id => !utterances.has(id))) throw new Error('识别结果的事件条目无效');
-  }
-  return value;
-}
-
-const seconds = value => String(Number(value.toFixed(1)));
-const speakerName = label => label.replace(/[（(][^）)]*[）)]/g, '').trim() || label.trim();
-const speakerNote = label => [...label.matchAll(/[（(]([^）)]*)[）)]/g)].map(m => m[1].trim()).filter(Boolean).join('；');
-
-export function transcriptText(transcript) {
-  const labels = new Map(transcript.speakers.map(s => [s.id, speakerName(s.label)]));
-  const people = transcript.speakers.map(s => '- ' + speakerName(s.label) + (speakerNote(s.label) ? '：' + speakerNote(s.label) : ''));
-  const lines = transcript.utterances.map((u, i) => `${i + 1}. ${labels.get(u.speakerId) || '说话人未确认'}（${u.kind || '不确定'}）：${u.text.trim()}`
-    + (u.start != null ? `\n   [原片 ${seconds(u.start)}—${seconds(u.end)} 秒]` : '')
-    + (u.uncertainty?.trim() ? `\n   [待核实：${u.uncertainty.trim()}]` : ''));
-  const shots = (transcript.shots || []).map((shot, i) => `${i + 1}. ${seconds(shot.start)}—${seconds(shot.end)} 秒：${shot.picture.trim()}`);
-  const events = transcript.events.map((e, i) => `${i + 1}. ${e.description.trim()}`);
-  const doubts = (transcript.uncertainties || []).filter(item => typeof item === 'string' && item.trim()).map(item => '- ' + item.trim());
-  return ['## 人物', ...people, '', '## 原声文案', ...lines, ...(shots.length ? ['', '## 原片镜头', ...shots] : []), '', '## 故事事实', ...events, ...(doubts.length ? ['', '## 待核实', ...doubts] : [])].join('\n') + '\n';
 }
 
 export async function publishDirectRecognition(runtime, doc, binding, { executionId, sourceResourceId, sourceNodeId, result, durationSeconds }) {
@@ -203,27 +193,9 @@ export async function publishDirectRecognition(runtime, doc, binding, { executio
   return { executionId, utterances: result.utterances.length, events: result.events.length };
 }
 
-async function probeDuration(config, path) {
-  if (!config?.ffprobe) return undefined;
-  const { stdout } = await exec(config.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], { windowsHide: true });
-  return Number(Number(stdout.trim()).toFixed(2));
-}
-
 function splitModelKey(key) {
   const index = key.indexOf('::');
   return [key.slice(0, index), key.slice(index + 2)];
-}
-
-async function transmissionCopy(config, sourcePath, dir) {
-  if ((await stat(sourcePath)).size <= inlineVideoLimit) return sourcePath;
-  const target = join(dir, 'transmission.mp4');
-  if (await stat(target).then(() => true, e => { if (e.code === 'ENOENT') return false; throw e; })) return target;
-  const temp = target + '.' + randomUUID() + '.mp4';
-  await exec(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', sourcePath, '-map', '0:v:0', '-map', '0:a:0',
-    '-vf', 'scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1', '-fps_mode', 'passthrough',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-c:a', 'copy', '-movflags', '+faststart', temp], { windowsHide: true, maxBuffer: 1e6 });
-  await rename(temp, target);
-  return target;
 }
 
 async function readJSON(file) {

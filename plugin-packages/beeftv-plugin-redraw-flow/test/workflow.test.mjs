@@ -217,7 +217,7 @@ test('the asset lane uses current canvas nodes and skips the story steps and dir
   const {runtime,doc,executions,imports}=fakeRuntime();
   doc.sourceDirectory='configured';
   get(doc,'script').metadata.content='已完成分段剧本';
-  get(doc,'script').metadata.taskOutcome={phase:'ready'};
+  get(doc,'script').metadata.redrawScript={executionId:get(doc,'recognition').metadata.redrawWorkflow.executionId};
   runtime.sources=async()=>assert.fail('a lane must not scan or advance the directory');
   runtime.finishSource=async()=>assert.fail('a lane must not archive the source');
   const execute=runtime.execute;

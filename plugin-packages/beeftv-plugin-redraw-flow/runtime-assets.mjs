@@ -6,6 +6,7 @@ import { syncAssetOutputLinks } from './asset-output-links.mjs';
 import { retryOperation } from './retry.mjs';
 import { generateImage } from './runtime-generation.mjs';
 import { assetOutputPosition, repairAssetOutputLayout } from './asset-layout.mjs';
+import { parseSegments, splitNames } from './segment-script.mjs';
 
 export async function assetExecutor(runtime, stage, doc, binding, intent = {}) {
   const branch = assetBranches.find(b => b.stages.includes(stage));
@@ -33,14 +34,21 @@ export async function assetExecutor(runtime, stage, doc, binding, intent = {}) {
   return { count: handoff.count, nodeIds: handoff.nodeIds };
 }
 
+// A person the extraction describes but no segment shows (a hand, a name on a grave) gets no image.
+function appears(binding, asset) {
+  const cast = new Set(parseSegments(binding.stages.script?.metadata?.content || '').flatMap(segment => splitNames(segment.cast)));
+  if (!cast.size) return true;
+  return [...cast].some(name => name === asset.name || asset.aliases?.includes(name) || name.includes(asset.name));
+}
+
 async function prepareAssetNodes(runtime, branch, doc, binding, assetRules) {
   const [extractStage, planStage, imageStage] = branch.stages;
   const extraction = binding.stages[extractStage], plan = binding.stages[planStage], template = binding.stages[imageStage];
   const { parseAssets, planRules, composeAssets, parseAuthoredPlan } = assetRules;
-  const assets = parseAssets(branch.kind, extraction.metadata?.content);
+  const assets = parseAssets(branch.kind, extraction.metadata?.content).filter(asset => branch.kind !== 'character' || appears(binding, asset));
   const rules = planRules(plan), executionId = binding.controller.metadata.redrawWorkflow.executionId;
   if (!executionId) throw new Error('本轮原片尚未完成识别');
-  const basis = hash([extraction.id, extraction.metadata.content, rules]);
+  const basis = hash([extraction.id, extraction.metadata.content, rules, assets.map(asset => asset.name)]);
   const previous = plan.metadata?.redrawAssetHandoff;
   const planned = previous?.executionId !== executionId || previous.inputHash !== basis;
   const next = structuredClone(doc);
