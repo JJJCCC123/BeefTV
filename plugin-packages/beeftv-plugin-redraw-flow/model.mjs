@@ -7,7 +7,7 @@ export const assetBranches = [
   { kind: 'prop', label: '道具', stages: ['props', 'propPlan', 'propImages'] },
 ];
 export const labels = {
-  recognition: '原片识别', rewrite: '故事改写', script: '分段剧本',
+  recognition: '整理还原', extraction: '原片提取', rewrite: '故事改写', script: '分段剧本',
   characters: '人物提取', characterPlan: '人物方案', characterImages: '人物出图',
   scenes: '场景提取', scenePlan: '场景方案', sceneImages: '场景出图',
   props: '道具提取', propPlan: '道具方案', propImages: '道具出图',
@@ -56,7 +56,7 @@ const resultFields = new Set(['content', 'previewContent', 'storageKey', 'taskId
   'redrawAssetHandoff', 'redrawMatchingAssets', 'redrawOutput', 'redrawAssetItem', 'pluginData',
   'assetId', 'resultOrigin', 'mimeType', 'width', 'height', 'durationMs', 'appH3Receipt', 'redrawSourceTaskId', 'redrawRunId', 'redrawTemplateApplied', 'redrawVideoReview',
   // Program-written execution intent; its real inputs (source, settings) are part of the stage basis instead.
-  'generationInstruction', 'storyCheck', 'redrawScript', 'redrawSegmentHandoff', 'redrawSegment', 'videoSegmentPlan']);
+  'generationInstruction', 'storyCheck', 'redrawScript', 'redrawSegmentHandoff', 'redrawSegment', 'videoSegmentPlan', 'extractionInput', 'organizationCheck']);
 export function nodeConfiguration(node) {
   const config = Object.fromEntries(Object.entries(node?.metadata || {}).filter(([key]) => !resultFields.has(key) && !/^task[A-Z]|^generationSubmission|^generationError/.test(key)));
   const pluginData = Object.fromEntries(Object.entries(node?.metadata?.pluginData || {}).filter(([key]) => !['redrawMode','redrawRun','redrawDelivery'].includes(key)));
@@ -76,7 +76,7 @@ export function executionOrder(canvas, { only, lane } = {}) {
     return [only];
   }
   const assetStages = assetBranches.flatMap(branch => branch.stages);
-  const required = lane ? assetStages : ['recognition', 'script', ...assetStages, 'keyframePrompts', 'director', ...segmentStages];
+  const required = lane ? assetStages : ['extraction', 'recognition', 'script', ...assetStages, 'keyframePrompts', 'director', ...segmentStages];
   if (!lane && storyInputStage(binding.controller, stages) === 'rewrite') required.push('rewrite');
   const missing = required.filter(s => !stages[s]);
   if (missing.length) throw new Error('流程缺少节点：' + missing.map(s => labels[s]).join('、'));
@@ -122,6 +122,7 @@ export function stageState(canvas, stage, run) {
   // The segmented script is built by the program from the shot table; it belongs to one source film.
   if (stage === 'script') return { status: m.content && m.redrawScript && m.redrawScript.executionId === binding.controller.metadata.redrawWorkflow.executionId ? 'succeeded' : 'pending' };
   if (stage === 'recognition') return { status: m.shotAnalysisInput?.complete && m.shotAnalysisState?.stage === 'completed' ? 'succeeded' : 'pending' };
+  if (stage === 'extraction') return { status: m.extractionInput?.complete ? 'succeeded' : 'pending' };
   if (progress?.status === 'succeeded') return progress;
   if (m.content && m.taskOutcome?.phase === 'ready') return { status: 'succeeded' };
   return { status: 'pending' };

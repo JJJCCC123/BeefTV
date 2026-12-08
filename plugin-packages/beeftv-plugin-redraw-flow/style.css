@@ -28,7 +28,7 @@
 .redraw-flow-common, .redraw-flow-line, .redraw-flow-asset-steps { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .redraw-flow-common { flex-wrap: wrap; }
 .redraw-flow-choices { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--user-border); border-radius: var(--r-md); }
-.redraw-flow-panel .redraw-flow-choices button { min-height: 32px; padding: 0 10px; border-color: transparent; font-size: 13px; line-height: 20px; }
+.redraw-flow-panel .redraw-flow-choices button { padding: 0 10px; border-color: transparent; font-size: 13px; line-height: 20px; }
 .redraw-flow-panel .redraw-flow-choices button[aria-pressed="true"] { border-color: var(--user-action-bg); background: var(--user-action-bg); color: var(--user-action-foreground); }
 .redraw-flow-custom-length { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--user-ink-muted); }
 .redraw-flow-custom-length input { width: 56px; min-height: 32px; padding: 0 8px; border: 1px solid var(--user-border); border-radius: var(--r-sm); background: var(--user-surface); color: var(--user-ink); font-size: 13px; font-variant-numeric: tabular-nums; }

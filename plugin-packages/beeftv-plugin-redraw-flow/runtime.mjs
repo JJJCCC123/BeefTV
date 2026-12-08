@@ -5,7 +5,8 @@ import { loadTemplate } from './template.mjs';
 import { inputsOf, workflowBinding, settingsPatch, labels, nodeConfiguration, stageState, missingStepInputs } from './model.mjs';
 import { replaceRun } from './runner-core.mjs';
 import { assetExecutor } from './runtime-assets.mjs';
-import { recognizeDirect, recognitionNode, timelineInstruction } from './recognition-direct.mjs';
+import { extractSource, extractionNode as recognitionNode, extractionRevision } from './extraction.mjs';
+import { organizeSource, organizationRevision } from './organization.mjs';
 import { hash, importFile, retryingClient, serialExecutor, startPacer } from './shared.mjs';
 import { generationExecutor } from './runtime-generation.mjs';
 import { executeVideos } from './runtime-videos.mjs';
@@ -171,7 +172,7 @@ export async function createRuntime(boot, injected, { signal } = {}) {
     },
     sourceForStep: async (doc, completed) => {
       const sources = inputsOf(doc, recognitionNode(workflowBinding(doc))).filter(n => n.type === 'video');
-      if (sources.length !== 1) throw flowFault('source-binding', '请为MiMo连接唯一原视频节点。');
+      if (sources.length !== 1) throw flowFault('source-binding', '请为原片提取连接唯一原视频节点。');
       // A single step always uses the current video. Only an empty source may
       // take the next directory item; downstream clicks never advance the queue.
       if (sources[0].metadata?.storageKey?.startsWith('resource:')) return null;
@@ -188,7 +189,7 @@ export async function createRuntime(boot, injected, { signal } = {}) {
     importSource: async (doc, file) => {
       const binding = workflowBinding(doc);
       const sources = inputsOf(doc, recognitionNode(binding)).filter(n => n.type === 'video');
-      if (sources.length !== 1) throw new Error('请为MiMo连接唯一原视频节点');
+      if (sources.length !== 1) throw new Error('请为原片提取连接唯一原视频节点');
       const source = sources[0];
       if (source.metadata?.pluginData?.redrawSourceIdentity === file.identity) return;
       const resource = await uploadSource(client, doc.id, file);
@@ -236,7 +237,8 @@ export async function createRuntime(boot, injected, { signal } = {}) {
     execute: async (stage, intent) => {
       checkStopped();
       const doc = await runtime.read(), binding = workflowBinding(doc);
-      if (stage === 'recognition') return recognizeDirect(runtime, doc, binding, intent);
+      if (stage === 'extraction') return extractSource(runtime, doc, binding, intent);
+      if (stage === 'recognition') return organizeSource(runtime, doc, binding, intent);
       if (stage.endsWith('Plan') || stage.endsWith('Images')) return assetExecutor(runtime, stage, doc, binding, intent);
       if (stage === 'keyframes') return executeKeyframes(runtime, intent);
       if (stage === 'video') return executeVideos(runtime, intent?.stopped, intent);
@@ -278,7 +280,9 @@ export async function createRuntime(boot, injected, { signal } = {}) {
 // either re-runs the step, which an unchanged node and unchanged inputs would otherwise skip.
 function storySettings(doc, stage) {
   const binding = workflowBinding(doc);
-  if (stage === 'recognition') return timelineInstruction;
+  if (stage === 'extraction') return [extractionRevision, binding.stages.extraction?.metadata?.model,
+    binding.controller.metadata?.pluginData?.extractionSettings || null];
+  if (stage === 'recognition') return organizationRevision;
   if (stage === 'script') return [binding.settings.segmentLength || null, binding.stages.video?.metadata?.model || null, scriptRevision];
   if (!storyStages.includes(stage)) return null;
   let rules;
@@ -319,7 +323,7 @@ export function resetSource(doc, binding, source, resource, file) {
     }
     if (node.id !== source.id && Object.values(binding.stages).some(n => n.id === node.id)) {
       const m = node.metadata;
-      for (const key of ['taskId','taskOutcome','taskStatus','taskClientOperationId','generationSubmissionState','previewContent','storageKey','shotAnalysisInput','shotAnalysisState','redrawAssetHandoff','redrawMatchingAssets','redrawSourceTaskId','redrawRunId','generationPreflightError','redrawOutput']) delete m[key];
+      for (const key of ['taskId','taskOutcome','taskStatus','taskClientOperationId','generationSubmissionState','previewContent','storageKey','shotAnalysisInput','shotAnalysisState','extractionInput','organizationCheck','redrawAssetHandoff','redrawMatchingAssets','redrawSourceTaskId','redrawRunId','generationPreflightError','redrawOutput']) delete m[key];
       if (!preserveContent.has(node.id)) delete m.content;
       m.status = 'idle';
       m.referenceNodeIds = (m.referenceNodeIds || []).filter(id => !remove.has(id));

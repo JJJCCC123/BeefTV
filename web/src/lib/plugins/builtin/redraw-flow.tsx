@@ -19,6 +19,7 @@ import { ownsWorkflowVideo } from "../../../../../plugin-packages/beeftv-plugin-
 import { modelOptionName, resolveModelChannel, useConfigStore } from "@/stores/use-config-store";
 import { videoMode } from "../../../../../plugin-packages/beeftv-plugin-redraw-flow/video-mode.mjs";
 import { redrawFlowPath as path, submitRedrawFlow } from "./redraw-flow-api";
+import { createRecognitionExecutor, recognitionExecutorBinding } from "../../../../../plugin-packages/beeftv-plugin-redraw-flow/recognition-executor.mjs";
 import "../../../../../plugin-packages/beeftv-plugin-redraw-flow/style.css";
 
 const RedrawFlowView = createRedrawFlowView(React, icons);
@@ -138,4 +139,13 @@ const releaseVideoExecutor = contributeSlot("local-redraw-flow", "canvas.nodeExe
         await refreshLocalCanvasProjectIfChanged(canvasId);
     },
 });
-if (import.meta.hot) import.meta.hot.dispose(() => { releaseRedrawFlow(); releaseVideoExecutor(); });
+const releaseRecognitionExecutors = ["extraction", "recognition"].map(stage => contributeSlot(recognitionExecutorBinding.pluginId, "canvas.nodeExecutor", {
+    id: stage,
+    execute: createRecognitionExecutor({
+        sync: syncLocalCanvasProjectToBackend,
+        status: (canvasId: string, signal: AbortSignal) => http.get<{ running: boolean }>(path(canvasId), { signal }),
+        submit: submitRedrawFlow,
+        refresh: refreshLocalCanvasProjectIfChanged,
+    }, stage),
+}));
+if (import.meta.hot) import.meta.hot.dispose(() => { releaseRedrawFlow(); releaseVideoExecutor(); releaseRecognitionExecutors.forEach(release => release()); });

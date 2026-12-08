@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { labels, workflowBinding, settingsPatch } from './model.mjs';
 import { retargetInput, storyInputStage } from './story-routing.mjs';
+import { bindRecognitionExecutor } from './recognition-executor.mjs';
 
 // 5: whole-video recognition feeds rewrite and the segmented script; assets read the script.
 // 6: per-segment keyframes feed the multi-reference video (new node and edges arrive with the template).
@@ -16,8 +17,8 @@ const legacyRecognitionPrefix = '完整执行已安装「拉片」技能的原�
 function upgradeLegacyRecognition(binding, spec) {
   const node = binding.stages.recognition || binding.controller;
   const text = node.metadata?.composerContent ?? node.metadata?.prompt ?? '';
-  if (!spec?.metadata?.prompt || !text.startsWith(legacyRecognitionPrefix)) return;
-  for (const key of ['prompt', 'composerContent', 'model']) if (spec.metadata[key] !== undefined) node.metadata[key] = spec.metadata[key];
+  if (!spec?.metadata?.prompt || !(text.startsWith(legacyRecognitionPrefix) || text.startsWith('请看完并听完这段完整带声视频'))) return;
+  for (const key of ['prompt', 'composerContent']) if (spec.metadata[key] !== undefined) node.metadata[key] = spec.metadata[key];
 }
 
 // Only node identities are mapped. Existing node content, configuration and outputs win.
@@ -34,7 +35,8 @@ export function applyTemplate(canvas, blueprint) {
   const wanted = control.metadata.redrawWorkflow.steps.filter(s => allowed.has(s.stage));
   const selected = new Set([control.id, ...wanted.filter(s => s.stage !== 'delivery').map(s => s.nodeId),
     ...(control.metadata.redrawWorkflow.preservedNodeIds || []).filter(id => blueprint.nodes.some(n => n.id === id))]);
-  const source = blueprint.nodes.find(n => n.type === 'video' && blueprint.connections.some(e => e.fromNodeId === n.id && e.toNodeId === control.id));
+  const extractionSpec = blueprint.nodes.find(n => n.id === wanted.find(s => s.stage === 'extraction')?.nodeId);
+  const source = blueprint.nodes.find(n => n.type === 'video' && blueprint.connections.some(e => e.fromNodeId === n.id && [control.id, extractionSpec?.id].includes(e.toNodeId)));
   if (!source) throw new Error('初始画布缺少原视频节点');
   selected.add(source.id);
   // The old delivery Markdown depended on removed review placeholders. The editor is the shared sink.
@@ -44,7 +46,9 @@ export function applyTemplate(canvas, blueprint) {
   if (existing) {
     mapping.set(control.id, existing.controller.id);
     for (const step of wanted) if (existing.stages[step.stage]) mapping.set(step.nodeId, existing.stages[step.stage].id);
-    const videos = canvas.nodes.filter(n => n.type === 'video' && canvas.connections.some(e => e.fromNodeId === n.id && e.toNodeId === existing.controller.id));
+    const extractionId = existing.stages.extraction?.id
+      || existing.controller.metadata.redrawWorkflow.steps?.find(step => step.stage === 'extraction')?.nodeId;
+    const videos = canvas.nodes.filter(n => n.type === 'video' && canvas.connections.some(e => e.fromNodeId === n.id && [existing.controller.id, extractionId].includes(e.toNodeId)));
     if (videos.length > 1) throw new Error('识别节点连接了多个原片，请明确保留一个');
     if (videos[0]) mapping.set(source.id, videos[0].id);
     const oldFrames = (existing.controller.metadata.redrawWorkflow.preservedNodeIds || [])
@@ -119,6 +123,14 @@ export function applyTemplate(canvas, blueprint) {
   controller.metadata.redrawWorkflow.preservedNodeIds = controller.metadata.redrawWorkflow.preservedNodeIds.filter(id => !settingsFolders.has(id));
   const newIds = new Set(result.nodes.filter(n => !nodesById.has(n.id)).map(n => n.id));
   const binding = workflowBinding(result);
+  bindRecognitionExecutor(binding.stages.recognition || binding.controller);
+  if (binding.stages.extraction) {
+    bindRecognitionExecutor(binding.stages.extraction, 'extraction');
+    if (!existing?.stages.extraction) {
+      retargetInput(result, binding.stages.extraction.id, [], mapping.get(source.id));
+      retargetInput(result, binding.stages.recognition.id, [mapping.get(source.id)], binding.stages.extraction.id);
+    }
+  }
   upgradeLegacyRecognition(binding, blueprint.nodes.find(n => n.id === (wanted.find(s => s.stage === 'recognition')?.nodeId ?? control.id)));
   for (const edge of blueprint.connections) if (selected.has(edge.fromNodeId) && selected.has(edge.toNodeId)) {
     const next = remap(edge);

@@ -22,7 +22,7 @@ function fixture() {
   const nodes = [{ id:'source', type:'video', metadata:{ storageKey:'resource:source1' } },
     ...stages.map(stage => ({ id:stage, type:stage.endsWith('Images') ? 'image' : stage === 'video' ? 'video' : 'text',
       title:stage, position:{x:0,y:0}, metadata:{ model:'model-A', composerContent:stage.endsWith('Images') || stage === 'video' ? '' : stage + '完整规则', ...(stage === 'recognition' ? { redrawWorkflow:{ executionId:'round1', preservedNodeIds:['source'], steps:stages.filter(s=>s!==stage).map(s=>({stage:s,nodeId:s,...(s.endsWith('Plan')?{preserveContent:true}:{})})) } } : {}) } }))];
-  const pairs = [['source','recognition'],['recognition','rewrite'],['rewrite','script'],
+  const pairs = [['source','extraction'],['extraction','recognition'],['recognition','rewrite'],['rewrite','script'],
     ...assetBranches.flatMap(b=>[['script',b.stages[0]],[b.stages[0],b.stages[1]],[b.stages[1],b.stages[2]]])];
   return { id:'canvas1', revision:1, nodes, connections:pairs.map(([fromNodeId,toNodeId],i)=>({id:'e'+i,fromNodeId,toNodeId})) };
 }
@@ -609,11 +609,11 @@ test('with review stops on, 一键开始 stops after the script; a single step m
   let run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'r0'},runtime);
   assert.equal(run.status,'waiting');assert.equal(run.error,'');
   assert.match(run.waiting.message,/^分段剧本写好了/);
-  assert.deepEqual(stages(),['recognition','rewrite','script'],'nothing after the script starts before its review');
+  assert.deepEqual(stages(),['extraction','recognition','rewrite','script'],'nothing after the script starts before its review');
   // A single step is the user's own choice: it runs and does not wait.
   run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'one',stage:'characters'},runtime);
   assert.equal(run.status,'succeeded');
-  assert.deepEqual(stages().slice(3),['characters']);
+  assert.deepEqual(stages().slice(4),['characters']);
   // The next start approves the script and stops after the prompts, before any image.
   run=await executeWorkflow({action:'run',canvasId:doc.id,operationId:'r1'},runtime);
   assert.match(run.waiting.message,/^人物、场景、道具和关键帧提示词写好了/);

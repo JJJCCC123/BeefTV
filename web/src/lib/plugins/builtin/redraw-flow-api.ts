@@ -6,6 +6,6 @@ type RedrawFlowResponse = {
     result?: { nodeId?: string; directory?: string; count?: number };
 };
 
-export function submitRedrawFlow(id: string, input: Record<string, unknown>) {
-    return http.post<RedrawFlowResponse>(redrawFlowPath(id), { ...input, operationId: crypto.randomUUID() }, { timeout: 40_000 });
+export function submitRedrawFlow(id: string, input: Record<string, unknown>, signal?: AbortSignal) {
+    return http.post<RedrawFlowResponse>(redrawFlowPath(id), { ...input, operationId: crypto.randomUUID() }, { signal, timeout: 40_000 });
 }

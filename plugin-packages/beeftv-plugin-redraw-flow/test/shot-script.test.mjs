@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildScript, parseShotTable } from '../shot-script.mjs';
-import { mergePieces, transcriptText } from '../shot-table.mjs';
+import { transcriptText } from '../shot-table.mjs';
 import { parseSegments, segmentDialogue, transcriptDialogue, transcriptLines } from '../segment-script.mjs';
 import { matchSegments } from '../segment-assets.mjs';
 
@@ -64,12 +64,12 @@ test('polished lines replace the wording only; a different number of lines is re
 });
 
 test('the recognition text carries each shot place and visible people, and the built script finds their images by name', () => {
-  const text = transcriptText(mergePieces([{ piece: { index: 1, start: 0, end: 6 }, value: {
+  const text = transcriptText({
     speakers: [{ id: 's1', label: '母亲', look: '花白发髻' }, { id: 's2', label: '儿子', look: '络腮胡' }],
     utterances: [{ id: 'u1', speakerId: 's1', kind: '现场对白', text: '妈哪儿都不去。', start: 1, end: 3 }],
     shots: [{ start: 0, end: 4, framing: '近景', picture: '母亲抬手抹泪。', place: '白天，大圣庙殿内', people: ['s1'] },
       { start: 4, end: 6, framing: '全景', picture: '空荡的街口。', place: '白天：街头', people: [] }],
-    events: [] } }], { cuts: [] }));
+    events: [] });
   assert.match(text, /1\. 0—4 秒｜白天，大圣庙殿内｜入画 母亲：【近景】母亲抬手抹泪。\n2\. 4—6 秒｜白天 街头：【全景】空荡的街口。/);
   const script = buildScript({ table: parseShotTable(text), lines: transcriptLines(text), maxSeconds: 12 });
   assert.match(script, /^## 人物\n\| 称呼 \| 身份 \| 外观 \|\n\|---\|---\|---\|\n\| 母亲 \|  \| 花白发髻 \|\n\| 儿子 \|  \| 络腮胡 \|\n\n## 场景\n白天，大圣庙殿内\n白天 街头$/m);

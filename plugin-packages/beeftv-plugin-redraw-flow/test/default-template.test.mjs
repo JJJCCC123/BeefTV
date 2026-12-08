@@ -7,12 +7,22 @@ import { loadTemplate } from '../template.mjs';
 import { executionOrder, inputsOf, workflowBinding } from '../model.mjs';
 import { configureStoryRewrite } from '../story-routing.mjs';
 import { syncRedrawFlowTemplate } from '../../../scripts/sync-redraw-flow-template.mjs';
+import { syncRedrawRecognitionRules } from '../../../scripts/sync-redraw-recognition-rules.mjs';
 
 const asset = name => readFile(new URL('../assets/' + name, import.meta.url), 'utf8');
 const prompts = JSON.parse(await asset('extraction-prompts.json'));
 const oldStages = ['restoration', 'rewrite', 'script', 'storyboard', 'matching', 'characters', 'characterPlan', 'characterImages',
   'scenes', 'scenePlan', 'sceneImages', 'props', 'propPlan', 'propImages', 'video'];
 const id = stage => 'blue-' + stage;
+
+async function syncDefaults(skill, runtime) {
+  const analysis=join(skill,'..','ability-shot-analysis');
+  await mkdir(join(analysis,'references'),{recursive:true});
+  await writeFile(join(analysis,'references/runtime.json'),JSON.stringify({defaultModelKey:'channel::chosen'}));
+  const result=await syncRedrawFlowTemplate(skill,runtime);
+  await syncRedrawRecognitionRules(analysis,skill);
+  return result;
+}
 
 // The blueprint as it was before the rework: restoration and V8 feed matching and video.
 function oldBlueprint() {
@@ -36,7 +46,7 @@ test('the default template wires recognition, rewrite, segmented script and scri
     const skill = join(directory, 'manju-initial-canvas'), runtime = join(directory, 'manju-hit-redraw');
     await mkdir(join(skill, 'assets'), { recursive: true }); await mkdir(join(runtime, 'scripts'), { recursive: true });
     await writeFile(join(skill, 'assets/blueprint.json'), JSON.stringify(oldBlueprint()));
-    const result = await syncRedrawFlowTemplate(skill, runtime);
+    const result = await syncDefaults(skill, runtime);
     assert.deepEqual(result.removed.sort(), ['blue-action', id('matching'), id('restoration'), id('storyboard')].sort());
     const blueprint = JSON.parse(await readFile(join(skill, 'assets/blueprint.json'), 'utf8'));
     assert(!blueprint.connections.some(edge => result.removed.includes(edge.fromNodeId) || result.removed.includes(edge.toNodeId)));
@@ -69,7 +79,7 @@ test('the default template wires recognition, rewrite, segmented script and scri
     assert.deepEqual(inputIds(doc, 'video'), ids(['keyframes', 'director']));
     assert.equal(stages.keyframes.metadata.model, stages.characterImages.metadata.model);
     const order = executionOrder(doc);
-    assert.deepEqual(order.slice(0, 3), ['recognition', 'rewrite', 'script']);
+    assert.deepEqual(order.slice(0, 4), ['extraction', 'recognition', 'rewrite', 'script']);
     assert.deepEqual(order.slice(-3), ['keyframes', 'director', 'video']);
     assert(!order.includes('delivery'));
 
@@ -92,7 +102,7 @@ test('the old recognition results folder leaves the template, and loading drops 
     };
     await mkdir(join(skill, 'assets'), { recursive: true });
     await writeFile(join(skill, 'assets/blueprint.json'), JSON.stringify(withFolder()));
-    await syncRedrawFlowTemplate(skill);
+    await syncDefaults(skill);
     const blueprint = JSON.parse(await readFile(join(skill, 'assets/blueprint.json'), 'utf8'));
     assert(!blueprint.nodes.some(node => node.type === 'frame'));
     assert(!blueprint.connections.some(edge => edge.toNodeId === 'results'));
@@ -115,7 +125,7 @@ test('loading the new template once rewires an older canvas and keeps its result
     const skill = join(directory, 'manju-initial-canvas');
     await mkdir(join(skill, 'assets'), { recursive: true });
     await writeFile(join(skill, 'assets/blueprint.json'), JSON.stringify(oldBlueprint()));
-    await syncRedrawFlowTemplate(skill);
+    await syncDefaults(skill);
     const old = structuredClone(oldBlueprint());
     old.id = 'old-canvas';
     for (const node of old.nodes) node.metadata.content = 'result of ' + node.id;
@@ -146,7 +156,7 @@ test('a canvas from before the split takes the keyframe prompts and the new dire
     const skill = join(directory, 'manju-initial-canvas');
     await mkdir(join(skill, 'assets'), { recursive: true });
     await writeFile(join(skill, 'assets/blueprint.json'), JSON.stringify(oldBlueprint()));
-    await syncRedrawFlowTemplate(skill);
+    await syncDefaults(skill);
     // Revision 7: no keyframe prompts; the director read the script and extractions and fed the keyframes.
     const canvas = await loadTemplate({ id: 'canvas', nodes: [], connections: [] }, skill), old = workflowBinding(canvas);
     const { director, keyframes, keyframePrompts, video } = old.stages;

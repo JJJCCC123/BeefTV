@@ -392,8 +392,8 @@ test("运行前后底部入口位置固定，折叠不插入停止按钮，展�
         const toggle = page.getByRole('button',{name:'爆款转绘',exact:true});
         const before = await toggle.boundingBox();
         await page.getByRole('button',{name:'爆款转绘',exact:true}).click();
-        await page.getByRole('button',{name:'原片识别',exact:true}).click();
-        await page.getByRole('button',{name:'执行原片识别',exact:true}).click();
+        await page.getByRole('button',{name:'原片提取',exact:true}).click();
+        await page.getByRole('button',{name:'执行原片提取',exact:true}).click();
         expect(await page.getByRole('button',{name:'停止执行',exact:true}).isVisible()).toBe(true);
         await page.getByRole('button',{name:'爆款转绘',exact:true}).click();
         expect(await page.getByRole('region',{name:'当前画布流程'}).count()).toBe(0);
@@ -403,7 +403,7 @@ test("运行前后底部入口位置固定，折叠不插入停止按钮，展�
         await page.getByRole('button',{name:'停止执行',exact:true}).click();
         await page.getByRole('button',{name:'停止执行',exact:true}).waitFor({state:'hidden'});
         expect(await page.getByRole('button',{name:'一键开始',exact:true}).isEnabled()).toBe(true);
-        expect(await page.getByRole('button',{name:'执行原片识别',exact:true}).isEnabled()).toBe(true);
+        expect(await page.getByRole('button',{name:'执行原片提取',exact:true}).isEnabled()).toBe(true);
     }finally{await page.close();}
 },60_000);
 

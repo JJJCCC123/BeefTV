@@ -105,7 +105,7 @@ function RedrawFlowView(props) {
           </span>}
         </nav>
         <div className="redraw-flow-lines">
-          <div className="redraw-flow-common">{stage('recognition')}{binding.stages.rewrite && <>
+          <div className="redraw-flow-common">{binding.stages.extraction && <>{stage('extraction')}{arrow}</>}{stage('recognition')}{binding.stages.rewrite && <>
             {arrow}{stage('rewrite')}
             {choices('故事改写方式', rewriteChoice, [['off', '关闭', '不改写，分段剧本直接用识别结果'],
               ['light', '轻度', '情节照原片，换人物、场景和措辞'], ['bold', '激进', '保住框架，重构情节，加新悬念或反转']], chooseRewrite)}

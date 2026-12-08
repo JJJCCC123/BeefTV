@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSegments, checkSegments, segmentDialogue, transcriptLines, transcriptDialogue, dialogueChars, retimeSegments, resolveSegmentLength } from '../segment-script.mjs';
-import { transcriptText } from '../recognition-direct.mjs';
+import { transcriptText } from '../shot-table.mjs';
 
 const good = `# 钥匙
 
